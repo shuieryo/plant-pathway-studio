@@ -93,3 +93,15 @@ Windows 用户也可以直接双击 `atgene-atlas/start_web.bat` 启动，随后
 ### 方式三：独立网页版 / DataviewJS 脚本
 - **独立网页版**：直接双击打开根目录的 `index.html`，完全离线运行。
 - **DataviewJS 笔记内嵌**：安装 Obsidian 的 **Dataview** 插件并开启 *Enable JavaScript Queries*，将 `obsidian/plant-pathway.js` 放入仓库 `Scripts/` 目录，参考 `obsidian/使用示例_植物文献笔记.md` 即可在 Markdown 笔记内直接渲染。
+
+---
+
+## 🙏 致谢与开发声明 (Acknowledgments)
+
+本项目由作者基于植物生物学文献阅读的实际科研需求提出整体设计、功能规划、生物学交互规范并主导迭代验证，并与 **Antigravity（Google DeepMind AI 编程助手）** 协作完成代码实现、智能拓扑排版算法开发与文档整理。
+
+同时衷心感谢以下公开植物生物学数据资源为 AtGeneAtlas 模块提供数据基础：
+- **UniProtKB**（*Arabidopsis thaliana* 参考蛋白质组 `UP000006548`）
+- **EMBL-EBI Expression Atlas**（`E-MTAB-7978`，Mergner et al., *Nature* 2020）
+- **scPlantDB**（南京大学拟南芥根尖单细胞表达图谱 `SRP285040`）
+
