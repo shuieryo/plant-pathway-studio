@@ -1,0 +1,20 @@
+# Python caches & virtualenvs
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Large local SQLite database & raw downloaded datasets (rebuild with build_db.py)
+*.db
+*.sqlite
+*.sqlite3
+atgene-atlas/data_raw/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+_verify_*.html

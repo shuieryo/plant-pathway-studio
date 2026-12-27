@@ -1,0 +1,9 @@
+{
+  "id": "plant-pathway-studio",
+  "name": "PlantPath 植物调控通路白板",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "植物生物学文献调控通路图形化交互白板：支持促进箭头、抑制横杠头、单双向、实虚线、未知(?)、拓扑感知智能最优排版及基因笔记双向联动。",
+  "author": "PlantPath",
+  "isDesktopOnly": false
+}

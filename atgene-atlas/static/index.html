@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AtGeneAtlas · 拟南芥基因速查与表达图谱</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand" id="brandHome">
+        <div class="brand-icon">🌱</div>
+        <div>
+          <div class="brand-title">AtGeneAtlas</div>
+          <div class="brand-sub">拟南芥全基因组速查 · 功能注释 · 多维表达图谱</div>
+        </div>
+      </div>
+
+      <div class="nav-tabs">
+        <button class="nav-tab active" data-mode="single">单基因精查</button>
+        <button class="nav-tab" data-mode="batch">批量基因注释</button>
+      </div>
+
+      <div class="nav-right">
+        <button class="lang-toggle" id="langToggle" title="切换功能注释显示语言：全中文 / 中英双语">🌐 注释：全中文</button>
+        <div class="stats-pill" id="statsPill">
+          <span>基因数 <strong id="statTotal">--</strong></span>
+          <span>组织图谱 <strong id="statOrgan">--</strong></span>
+          <span>根尖单细胞 <strong id="statSc">--</strong></span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Single Gene Mode -->
+    <section id="singleMode">
+      <div class="search-hero" id="searchHero">
+        <div class="hero-headline">
+          <h1>快速检索拟南芥基因注释与表达位置</h1>
+          <p>支持 TAIR 编号（如 <code>AT2G36100</code>）、基因简称/别名（如 <code>CASP1</code>、<code>NRT1.5</code>、<code>WOX5</code>）或功能关键词毫秒级联想检索</p>
+        </div>
+
+        <div class="search-box-wrap">
+          <div class="search-input-row">
+            <span class="search-icon">🔍</span>
+            <input
+              type="text"
+              id="searchInput"
+              autocomplete="off"
+              placeholder="输入 AT 编号、基因名、别名或英文功能关键词，如 AT2G36100 / CASP1 / WOX5 / FT ..."
+            />
+            <button class="btn-clear" id="clearBtn" title="清空">×</button>
+            <button class="btn-search" id="searchBtn">搜索</button>
+          </div>
+          <div class="dropdown" id="searchDropdown"></div>
+        </div>
+
+        <div class="quick-examples">
+          <span>示例基因：</span>
+          <button class="chip" data-gene="AT2G36100"><code>AT2G36100</code> CASP1 (凯氏带)</button>
+          <button class="chip" data-gene="AT1G32450"><code>AT1G32450</code> NPF7.3 (中柱鞘)</button>
+          <button class="chip" data-gene="AT5G22410"><code>AT5G22410</code> RHS18 (根毛)</button>
+          <button class="chip" data-gene="AT1G33280"><code>AT1G33280</code> BRN1 (根冠)</button>
+          <button class="chip" data-gene="AT3G11260"><code>AT3G11260</code> WOX5 (静止中心)</button>
+          <button class="chip" data-gene="AT1G65480"><code>AT1G65480</code> FT (成花素)</button>
+          <button class="chip" data-gene="AT5G10140"><code>AT5G10140</code> FLC (开花抑制)</button>
+          <button class="chip" data-gene="AT5G06150"><code>AT5G06150</code> CYCB1;2 (有丝分裂)</button>
+        </div>
+      </div>
+
+      <!-- Home Welcome View -->
+      <div id="welcomeView">
+        <div class="showcase-grid">
+          <div class="showcase-card">
+            <h3>🧬 全基因组权威功能注释</h3>
+            <p>整合 UniProtKB (UP000006548) 与 Ensembl Plants (TAIR10 / Araport11)，涵盖 33,000+ 拟南芥基因编号、别名、蛋白功能、GO 分类与染色体坐标。</p>
+          </div>
+          <div class="showcase-card">
+            <h3>🌿 18 器官全株转录组表达</h3>
+            <p>内置 EMBL-EBI Expression Atlas (E-MTAB-7978, Mergner et al. <em>Nature</em> 2020) 定量 TPM 数据，附全株器官交互解剖热图。</p>
+          </div>
+          <div class="showcase-card">
+            <h3>🔬 根尖单细胞 + 亚细胞双定位</h3>
+            <p>融合南京大学 scPlantDB (SRP285040) 拟南芥根尖 8 大细胞类型单细胞表达图谱，以及 UniProt / GO 亚细胞定位解剖示意图。</p>
+          </div>
+        </div>
+
+        <div class="featured-genes">
+          <h3>常用拟南芥发育与单细胞标志基因推荐（点击直接查看）</h3>
+          <div class="featured-grid" id="featuredGrid"></div>
+        </div>
+      </div>
+
+      <!-- Gene Detail View -->
+      <div id="detailView" class="detail-view">
+        <!-- 1. Identity Card -->
+        <div class="card" id="identityCard"></div>
+
+        <!-- 2. Functional Annotation Card -->
+        <div class="card" id="annotationCard"></div>
+
+        <!-- 3. Whole-Plant Organ Expression Card -->
+        <div class="card" id="organCard"></div>
+
+        <!-- 4. Root Single-Cell Expression Card -->
+        <div class="card" id="rootScCard"></div>
+
+        <!-- 5. Subcellular Localization Card -->
+        <div class="card" id="subcellCard"></div>
+      </div>
+    </section>
+
+    <!-- Batch Lookup Mode -->
+    <section id="batchMode" class="batch-view">
+      <div class="card">
+        <div class="card-title">
+          <span>批量基因注释与表达位置速查</span>
+          <span class="card-subtitle">支持直接粘贴 Seurat 差异基因表中的 AT 编号或基因名（换行、逗号或空格分隔，单次最多 200 个）</span>
+        </div>
+        <textarea
+          id="batchInput"
+          class="batch-textarea"
+          placeholder="例如：&#10;AT2G36100&#10;AT5G42180&#10;AT1G32450&#10;AT5G22410&#10;AT3G44550&#10;WOX5&#10;FT"
+        ></textarea>
+        <div class="batch-actions">
+          <button class="btn-search" id="batchRunBtn">开始批量查询</button>
+          <button class="btn-secondary" id="batchDemoBtn">填入拟南芥根尖 Marker 示例</button>
+          <button class="btn-secondary" id="batchExportBtn" style="display:none;">导出 CSV 表格</button>
+          <span id="batchStatus" style="font-size:13px;color:var(--text-muted);"></span>
+        </div>
+        <div class="batch-table-wrap" id="batchTableWrap"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

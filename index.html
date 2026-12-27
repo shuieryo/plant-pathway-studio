@@ -1,0 +1,3801 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PlantPath — 植物生物学文献调控通路绘图工具</title>
+<style>
+  :root {
+    --bg-app: #f4f6f2;
+    --bg-panel: #ffffff;
+    --bg-panel-alt: #f8faf6;
+    --bg-canvas: #fafbf8;
+    --grid-dot: #d8e1d4;
+    --border: #dce4d8;
+    --border-strong: #c2cfc0;
+    --text-primary: #1c2920;
+    --text-secondary: #536659;
+    --text-muted: #7f9185;
+    --accent: #2d6a4f;
+    --accent-hover: #21513c;
+    --accent-soft: #e6f2ec;
+    --promote: #1e7a4c;
+    --inhibit: #c83e3b;
+    --mixed: #5c5488;
+    --unknown: #b7791f;
+    --unknown-line: #6d7c74;
+    --shadow-sm: 0 1px 3px rgba(20, 40, 26, 0.06);
+    --shadow-md: 0 8px 24px rgba(20, 40, 26, 0.10);
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+  }
+
+  [data-theme="dark"] {
+    --bg-app: #121714;
+    --bg-panel: #19211d;
+    --bg-panel-alt: #202a25;
+    --bg-canvas: #141b17;
+    --grid-dot: #29362f;
+    --border: #2a3730;
+    --border-strong: #3c4f45;
+    --text-primary: #e7efe9;
+    --text-secondary: #a5b8ac;
+    --text-muted: #758a7d;
+    --accent: #52b788;
+    --accent-hover: #74c69d;
+    --accent-soft: #1f372b;
+    --promote: #40c080;
+    --inhibit: #ef635d;
+    --mixed: #9a8fe0;
+    --unknown: #f0b44c;
+    --unknown-line: #93a69c;
+    --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    font-family: var(--font-sans); font-size: 13px; color: var(--text-primary);
+    background: var(--bg-app); -webkit-font-smoothing: antialiased;
+  }
+
+  /* Layout Shell */
+  .app-shell {
+    display: flex; flex-direction: column; width: 100vw; height: 100vh;
+  }
+
+  /* Header */
+  .topbar {
+    height: 52px; flex-shrink: 0; background: var(--bg-panel);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 14px; gap: 10px; z-index: 20;
+  }
+  .topbar-left, .topbar-center, .topbar-right {
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  .topbar-left { min-width: 0; flex-shrink: 1; }
+  .topbar select.select-pill { width: auto; max-width: 210px; text-overflow: ellipsis; }
+  .brand {
+    display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px;
+    color: var(--accent); letter-spacing: -0.01em; user-select: none; margin-right: 4px;
+  }
+  .brand-badge {
+    width: 28px; height: 28px; border-radius: 8px; background: var(--accent);
+    color: #fff; display: flex; align-items: center; justify-content: center;
+    font-size: 15px; box-shadow: 0 2px 6px rgba(45,106,79,0.28);
+  }
+
+  .select-pill, .btn {
+    height: 32px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+    background: var(--bg-panel); color: var(--text-primary); font-family: inherit;
+    font-size: 12.5px; padding: 0 10px; cursor: pointer; display: inline-flex;
+    align-items: center; gap: 5px; transition: all 0.15s ease; white-space: nowrap;
+  }
+  .select-pill:hover, .btn:hover {
+    border-color: var(--border-strong); background: var(--bg-panel-alt);
+  }
+  .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+  .btn-primary {
+    background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600;
+  }
+  .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn-icon { width: 32px; padding: 0; justify-content: center; }
+  .btn-danger { color: var(--inhibit); border-color: rgba(200,62,59,0.28); }
+  .btn-danger:hover { background: rgba(200,62,59,0.08); border-color: var(--inhibit); }
+  .btn-active {
+    background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600;
+  }
+
+  .layout-pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; height: 32px;
+    border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+    border: 1px solid rgba(45,106,79,0.25); font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s ease; position: relative;
+  }
+  .layout-pill:hover { filter: brightness(0.96); }
+  .layout-dot {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 0 3px rgba(45,106,79,0.2);
+  }
+
+  /* Main body */
+  .workspace {
+    flex: 1; display: flex; min-height: 0; position: relative;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    width: 348px; flex-shrink: 0; background: var(--bg-panel);
+    border-right: 1px solid var(--border); display: flex; flex-direction: column;
+    min-height: 0; transition: width 0.2s ease; z-index: 10;
+  }
+  .sidebar.collapsed { width: 0; border-right: none; overflow: hidden; }
+
+  .sidebar-tabs {
+    display: flex; border-bottom: 1px solid var(--border); padding: 6px 8px 0; gap: 4px;
+    background: var(--bg-panel-alt);
+  }
+  .tab-btn {
+    flex: 1; height: 34px; border: none; background: transparent; color: var(--text-secondary);
+    font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    border-radius: 8px 8px 0 0; border-bottom: 2px solid transparent; transition: all 0.15s;
+  }
+  .tab-btn:hover { color: var(--text-primary); }
+  .tab-btn.active {
+    color: var(--accent); background: var(--bg-panel);
+    border-bottom-color: var(--accent);
+  }
+
+  .sidebar-body {
+    flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .sidebar-body::-webkit-scrollbar { width: 6px; }
+  .sidebar-body::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
+
+  .card {
+    background: var(--bg-panel-alt); border: 1px solid var(--border);
+    border-radius: var(--radius-md); padding: 11px 12px;
+  }
+  .card-title {
+    font-size: 12px; font-weight: 700; color: var(--text-primary);
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .card-sub { font-size: 11px; color: var(--text-muted); font-weight: 400; }
+
+  .field-row { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
+  .field-col { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .field-label { font-size: 11.5px; color: var(--text-secondary); font-weight: 600; }
+
+  input[type="text"], textarea, select {
+    width: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--bg-panel); color: var(--text-primary); font-family: inherit;
+    font-size: 12.5px; padding: 6px 9px; outline: none; transition: border-color 0.15s;
+  }
+  input[type="text"]:focus, textarea:focus, select:focus {
+    border-color: var(--accent); box-shadow: 0 0 0 2px rgba(45,106,79,0.12);
+  }
+  textarea { resize: vertical; line-height: 1.5; }
+  .mono { font-family: var(--font-mono); font-size: 12px; }
+
+  .segmented {
+    display: flex; background: var(--bg-panel); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 2px; gap: 2px;
+  }
+  .seg-btn {
+    flex: 1; border: none; background: transparent; color: var(--text-secondary);
+    padding: 5px 6px; font-size: 12px; font-weight: 600; border-radius: 4px;
+    cursor: pointer; font-family: inherit; transition: all 0.12s; white-space: nowrap;
+  }
+  .seg-btn.active { background: var(--accent); color: #fff; }
+  .seg-btn.active-promote { background: var(--promote); color: #fff; }
+  .seg-btn.active-inhibit { background: var(--inhibit); color: #fff; }
+  .seg-btn.active-unknown { background: var(--unknown); color: #fff; }
+
+  .preset-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 8px;
+  }
+  .rel-chip {
+    border: 1px solid var(--border); background: var(--bg-panel); color: var(--text-primary);
+    border-radius: var(--radius-sm); padding: 5px 4px; font-size: 11.5px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    font-family: inherit; transition: all 0.12s;
+  }
+  .rel-chip:hover { border-color: var(--accent); }
+  .rel-chip.active {
+    border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700;
+  }
+  .rel-chip .sym { font-family: var(--font-mono); font-size: 13px; font-weight: 700; line-height: 1.1; }
+
+  .checkbox-row {
+    display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-primary);
+    cursor: pointer; user-select: none; padding: 3px 0;
+  }
+  .checkbox-row input { width: auto; accent-color: var(--accent); cursor: pointer; }
+
+  .syntax-hints {
+    display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px;
+  }
+  .hint-tag {
+    font-family: var(--font-mono); font-size: 11px; padding: 2px 6px; border-radius: 4px;
+    background: var(--bg-panel); border: 1px solid var(--border); color: var(--text-secondary);
+    cursor: pointer; transition: all 0.12s;
+  }
+  .hint-tag:hover { border-color: var(--accent); color: var(--accent); }
+
+  .quick-preview {
+    margin-top: 6px; padding: 6px 8px; border-radius: var(--radius-sm);
+    background: var(--bg-panel); border: 1px dashed var(--border-strong);
+    font-size: 11.5px; color: var(--text-secondary); min-height: 28px;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+  }
+
+  /* List items in Manage tab */
+  .list-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 6px 8px; border-radius: var(--radius-sm); background: var(--bg-panel);
+    border: 1px solid var(--border); margin-bottom: 5px; cursor: pointer;
+    transition: border-color 0.12s;
+  }
+  .list-item:hover, .list-item.selected { border-color: var(--accent); background: var(--accent-soft); }
+  .item-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+  .item-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .item-tag {
+    font-size: 10.5px; padding: 1px 5px; border-radius: 4px;
+    background: var(--bg-panel-alt); color: var(--text-secondary); border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .mini-del {
+    border: none; background: transparent; color: var(--text-muted); cursor: pointer;
+    padding: 2px 5px; border-radius: 4px; font-size: 13px; line-height: 1;
+  }
+  .mini-del:hover { color: var(--inhibit); background: rgba(200,62,59,0.1); }
+
+  /* Canvas Stage */
+  .stage-wrap {
+    flex: 1; position: relative; overflow: hidden; background-color: var(--bg-canvas);
+    background-image: radial-gradient(var(--grid-dot) 1.15px, transparent 1.15px);
+    background-size: 20px 20px;
+  }
+  .stage-wrap.no-grid { background-image: none; }
+  .stage-wrap.connect-mode { cursor: crosshair; }
+
+  #pathway-svg {
+    width: 100%; height: 100%; display: block; user-select: none; touch-action: none;
+  }
+
+  /* SVG interactive states */
+  .svg-node { cursor: grab; }
+  .svg-node:active { cursor: grabbing; }
+  .svg-node .node-shape { transition: filter 0.15s ease, stroke-width 0.15s ease; }
+  .svg-node:hover .node-shape { filter: drop-shadow(0 4px 10px rgba(25,55,35,0.16)); }
+  .svg-node.selected .node-shape { stroke-width: 2.8 !important; filter: drop-shadow(0 0 0 rgba(0,0,0,0)); }
+  .svg-node .connect-port {
+    opacity: 0; cursor: crosshair; transition: opacity 0.14s ease, transform 0.14s ease;
+  }
+  .svg-node:hover .connect-port, .stage-wrap.connect-mode .svg-node .connect-port { opacity: 1; }
+
+  .svg-edge { cursor: pointer; }
+  .svg-edge .edge-hit { stroke: transparent; stroke-width: 16; fill: none; }
+  .svg-edge:hover .edge-shaft { stroke-width: 3.1; }
+  .svg-edge.selected .edge-shaft { stroke-width: 3.4; filter: drop-shadow(0 0 4px rgba(45,106,79,0.35)); }
+
+  /* Floating Overlays on Canvas */
+  .canvas-controls {
+    position: absolute; top: 12px; left: 12px; display: flex; gap: 6px; z-index: 8;
+  }
+  .floating-bar {
+    background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm); padding: 4px; display: flex; align-items: center; gap: 4px;
+  }
+
+  .legend-box {
+    position: absolute; bottom: 14px; left: 14px; z-index: 8;
+    background: var(--bg-panel); border: 1px solid var(--border);
+    border-radius: var(--radius-md); box-shadow: var(--shadow-sm);
+    padding: 10px 12px; max-width: 310px; font-size: 11.5px;
+  }
+  .legend-header {
+    display: flex; align-items: center; justify-content: space-between;
+    font-weight: 700; color: var(--text-primary); margin-bottom: 6px; cursor: pointer;
+    gap: 12px; user-select: none;
+  }
+  .legend-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 5px 12px;
+  }
+  .legend-row { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+  .legend-types {
+    display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; padding-top: 7px;
+    border-top: 1px solid var(--border);
+  }
+  .legend-type-pill {
+    display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px;
+    border-radius: 99px; font-size: 10.5px; border: 1px solid var(--border);
+    background: var(--bg-panel-alt); color: var(--text-secondary);
+  }
+
+  /* Inspector Drawer */
+  .inspector {
+    position: absolute; top: 12px; right: 12px; width: 296px; z-index: 12;
+    background: var(--bg-panel); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-md);
+    padding: 13px 14px; display: none; max-height: calc(100% - 24px); overflow-y: auto;
+  }
+  .inspector.open { display: block; }
+  .inspector-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border);
+  }
+  .inspector-title { font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+
+  /* Layout Popover */
+  .popover {
+    position: absolute; top: 56px; left: 50%; transform: translateX(-50%);
+    width: 390px; background: var(--bg-panel); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-md); padding: 14px;
+    z-index: 40; display: none;
+  }
+  .popover.open { display: block; }
+  .layout-option {
+    display: flex; align-items: flex-start; gap: 9px; padding: 8px 9px;
+    border-radius: var(--radius-sm); border: 1px solid var(--border);
+    margin-bottom: 6px; cursor: pointer; transition: all 0.12s;
+  }
+  .layout-option:hover { border-color: var(--accent); background: var(--bg-panel-alt); }
+  .layout-option.active { border-color: var(--accent); background: var(--accent-soft); }
+  .metrics-bar {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0;
+  }
+  .metric-box {
+    background: var(--bg-panel-alt); border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px; text-align: center;
+  }
+  .metric-val { font-size: 14px; font-weight: 700; color: var(--accent); }
+  .metric-lbl { font-size: 10.5px; color: var(--text-muted); margin-top: 1px; }
+
+  /* Toast notification */
+  .toast {
+    position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: #1c2920; color: #f4f8f5; padding: 8px 15px; border-radius: 999px;
+    font-size: 12px; font-weight: 500; box-shadow: var(--shadow-md);
+    opacity: 0; pointer-events: none; transition: all 0.25s ease; z-index: 50;
+    display: flex; align-items: center; gap: 7px; max-width: 80%;
+  }
+  [data-theme="dark"] .toast { background: #e8f3ec; color: #122017; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Export Modal */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(15, 25, 18, 0.45);
+    display: none; align-items: center; justify-content: center; z-index: 60;
+    backdrop-filter: blur(2px);
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 540px; max-width: 92vw; max-height: 86vh; overflow-y: auto;
+    background: var(--bg-panel); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-md); padding: 18px 20px;
+  }
+  .export-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0;
+  }
+  .export-card {
+    border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px;
+    cursor: pointer; background: var(--bg-panel-alt); transition: all 0.14s;
+    text-align: left; font-family: inherit; color: var(--text-primary);
+  }
+  .export-card:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .export-card h4 { margin: 0 0 4px; font-size: 13px; color: var(--text-primary); }
+  .export-card p { margin: 0; font-size: 11.5px; color: var(--text-secondary); line-height: 1.45; }
+
+  .empty-guide {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    text-align: center; pointer-events: none; color: var(--text-muted); max-width: 380px;
+  }
+  .empty-guide h3 { margin: 8px 0 6px; color: var(--text-secondary); font-size: 15px; }
+  .empty-guide p { margin: 0; font-size: 12.5px; line-height: 1.6; }
+
+  .tooltip {
+    position: fixed; z-index: 70; pointer-events: none;
+    background: rgba(24, 36, 28, 0.94); color: #f2f7f3; padding: 7px 10px;
+    border-radius: 7px; font-size: 11.5px; max-width: 260px; line-height: 1.45;
+    box-shadow: var(--shadow-md); display: none;
+  }
+
+  @media (max-width: 860px) {
+    .sidebar { position: absolute; left: 0; top: 0; bottom: 0; box-shadow: var(--shadow-md); }
+    .topbar-center .layout-reason-short { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell" id="appShell">
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button class="btn btn-icon" id="btnToggleSidebar" title="折叠/展开侧边栏">☰</button>
+      <div class="brand">
+        <div class="brand-badge">🌿</div>
+        <span>PlantPath</span>
+      </div>
+      <select class="select-pill" id="pathwaySelect" title="切换文献通路"></select>
+      <button class="btn" id="btnNewPathway" title="新建空白文献通路">＋ 新建</button>
+      <select class="select-pill" id="presetSelect" title="载入植物生物学经典示例">
+        <option value="">📚 经典文献示例...</option>
+        <option value="flowering">光周期开花调控 (层级通路 TB)</option>
+        <option value="abi5_hub">ABA-ABI5 抗旱枢纽 (核心放射)</option>
+        <option value="clock">植物生物钟振荡器 (环形反馈)</option>
+        <option value="aba_chain">ABA 气孔关闭级联 (横向流程 LR)</option>
+        <option value="crosstalk">分生组织与多激素交叉网 (力导向)</option>
+      </select>
+    </div>
+
+    <div class="topbar-center">
+      <button class="layout-pill" id="btnLayoutMenu" title="查看拓扑分析与排版算法">
+        <span class="layout-dot"></span>
+        <span id="layoutPillText">✨ 智能排版：垂直层级</span>
+        <span style="opacity:0.65">▾</span>
+      </button>
+      <button class="btn" id="btnRelayout" title="解除固定并重新自动计算最优排版 (快捷键 R)">✨ 重排</button>
+    </div>
+
+    <div class="topbar-right">
+      <button class="btn btn-icon" id="btnUndo" title="撤销 (Ctrl+Z)" disabled>↶</button>
+      <button class="btn btn-icon" id="btnRedo" title="重做 (Ctrl+Y)" disabled>↷</button>
+      <button class="btn" id="btnMono" title="切换期刊黑白/彩色样式">🎨 彩色</button>
+      <button class="btn btn-icon" id="btnTheme" title="切换浅色/深色模式">☀</button>
+      <button class="btn btn-primary" id="btnExport">导出 / Obsidian</button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="workspace">
+    <!-- Left Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-tabs">
+        <button class="tab-btn active" data-tab="add">快速录入</button>
+        <button class="tab-btn" data-tab="list">因子与关系</button>
+        <button class="tab-btn" data-tab="dsl">文本 / Obsidian</button>
+      </div>
+
+      <!-- Tab 1: Quick Add -->
+      <div class="sidebar-body" id="tab-add">
+        <!-- Quick DSL Bar -->
+        <div class="card">
+          <div class="card-title">
+            <span>⚡ 一行速记（边读文献边输）</span>
+            <span class="card-sub">支持链式输入</span>
+          </div>
+          <div class="field-row" style="margin-bottom:4px;">
+            <input type="text" id="quickInput" class="mono" placeholder="例: DELLA -| PIF4 或 ABA -.> ABI5 -> RD29A" autocomplete="off" />
+            <button class="btn btn-primary" id="btnQuickAdd" style="flex-shrink:0;">添加</button>
+          </div>
+          <div class="quick-preview" id="quickPreview">输入关系按 Enter 添加；支持全角冒号添加证据备注</div>
+          <div class="syntax-hints" id="syntaxHints">
+            <span class="hint-tag" data-insert=" -> " title="直接促进">-> 直接促</span>
+            <span class="hint-tag" data-insert=" -| " title="直接抑制">-| 直接抑</span>
+            <span class="hint-tag" data-insert=" -.> " title="间接促进">-.> 间接促</span>
+            <span class="hint-tag" data-insert=" -.| " title="间接抑制">-.| 间接抑</span>
+            <span class="hint-tag" data-insert=" <-> " title="双向促进">&lt;-> 双促</span>
+            <span class="hint-tag" data-insert=" |-| " title="双向抑制">|-| 双抑</span>
+            <span class="hint-tag" data-insert=" |-> " title="双向负反馈">|-> 负反馈</span>
+            <span class="hint-tag" data-insert=" -?- " title="未知关系">-?- 未知</span>
+            <span class="hint-tag" data-insert=" ->? " title="待定促进">->? 存疑</span>
+          </div>
+        </div>
+
+        <!-- Visual Relation Form -->
+        <div class="card">
+          <div class="card-title">
+            <span>🧬 可视化添加调控关系</span>
+            <span class="card-sub">精准配置线型与箭头</span>
+          </div>
+
+          <div class="field-row">
+            <div class="field-col" style="flex:1.35">
+              <label class="field-label">起始因子 (A)</label>
+              <input type="text" id="formSrc" list="nodeDatalist" placeholder="如 HY5 / ABA" />
+            </div>
+            <div class="field-col" style="flex:1">
+              <label class="field-label">类别</label>
+              <select id="formSrcType"></select>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field-col" style="flex:1.35">
+              <label class="field-label">目标因子 (B)</label>
+              <input type="text" id="formTgt" list="nodeDatalist" placeholder="如 PIF4 / FT" />
+            </div>
+            <div class="field-col" style="flex:1">
+              <label class="field-label">类别</label>
+              <select id="formTgtType"></select>
+            </div>
+          </div>
+          <datalist id="nodeDatalist"></datalist>
+
+          <div class="field-col" style="margin-bottom:8px;">
+            <label class="field-label">方向与箭头预设</label>
+            <div class="preset-grid" id="relPresetGrid">
+              <button type="button" class="rel-chip active" data-preset="uni_promote">
+                <span class="sym" style="color:var(--promote)">──▶</span><span>单向促进</span>
+              </button>
+              <button type="button" class="rel-chip" data-preset="uni_inhibit">
+                <span class="sym" style="color:var(--inhibit)">──┫</span><span>单向抑制</span>
+              </button>
+              <button type="button" class="rel-chip" data-preset="unknown">
+                <span class="sym" style="color:var(--unknown)">─ ? ─</span><span>未知关系</span>
+              </button>
+              <button type="button" class="rel-chip" data-preset="bi_promote">
+                <span class="sym" style="color:var(--promote)">◀──▶</span><span>双向促进</span>
+              </button>
+              <button type="button" class="rel-chip" data-preset="bi_inhibit">
+                <span class="sym" style="color:var(--inhibit)">┣──┫</span><span>双向抑制</span>
+              </button>
+              <button type="button" class="rel-chip" data-preset="bi_feedback">
+                <span class="sym" style="color:var(--mixed)">┣──▶</span><span>双向负反馈</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field-col">
+              <label class="field-label">A端端点</label>
+              <select id="formSrcEnd">
+                <option value="none">无 (单向)</option>
+                <option value="arrow">促进箭头 ◀</option>
+                <option value="bar">抑制横杠 ┣</option>
+              </select>
+            </div>
+            <div class="field-col">
+              <label class="field-label">B端端点</label>
+              <select id="formTgtEnd">
+                <option value="arrow">促进箭头 ▶</option>
+                <option value="bar">抑制横杠 ┫</option>
+                <option value="none">无</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-col" style="margin-bottom:8px;">
+            <label class="field-label">作用方式（线型）</label>
+            <div class="segmented" id="styleSegment">
+              <button type="button" class="seg-btn active" data-style="solid">━━ 实线（直接关系）</button>
+              <button type="button" class="seg-btn" data-style="dashed">╌╌ 虚线（间接关系）</button>
+            </div>
+          </div>
+
+          <label class="checkbox-row" style="margin-bottom:8px;">
+            <input type="checkbox" id="formUnknown" />
+            <span>连接中标注 <strong>“?”</strong>（未知关系 / 机制待定）</span>
+          </label>
+
+          <div class="field-col" style="margin-bottom:10px;">
+            <label class="field-label">文献证据 / 简短标签（可选）</label>
+            <input type="text" id="formEdgeLabel" placeholder="如 ChIP-qPCR / 磷酸化 / Fig. 3B" />
+          </div>
+
+          <button class="btn btn-primary" id="btnFormAdd" style="width:100%; justify-content:center; height:35px;">
+            ＋ 添加关系并自动优化排版
+          </button>
+        </div>
+
+        <!-- Standalone Factor Card -->
+        <div class="card">
+          <div class="card-title">
+            <span>🌱 单独添加基因 / 调控因子</span>
+          </div>
+          <div class="field-row" style="margin-bottom:6px;">
+            <input type="text" id="soloName" placeholder="因子名称，如 FLC / miR156" style="flex:1.3" />
+            <select id="soloType" style="flex:1"></select>
+          </div>
+          <div class="field-row" style="margin-bottom:0;">
+            <input type="text" id="soloNote" placeholder="备注（如 TAIR ID / 文献定位）" />
+            <button class="btn" id="btnSoloAdd" style="flex-shrink:0;">加入</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Manage Nodes & Edges -->
+      <div class="sidebar-body" id="tab-list" style="display:none;">
+        <input type="text" id="listSearch" placeholder="🔍 搜索基因、因子或文献备注..." />
+        <div class="card">
+          <div class="card-title">
+            <span>调控因子 (<span id="countNodes">0</span>)</span>
+            <button class="mini-del" id="btnClearAll" title="清空当前画布" style="font-size:11.5px;">清空画布</button>
+          </div>
+          <div id="nodesList"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">
+            <span>调控关系 (<span id="countEdges">0</span>)</span>
+          </div>
+          <div id="edgesList"></div>
+        </div>
+      </div>
+
+      <!-- Tab 3: Live Text DSL / Obsidian Sync -->
+      <div class="sidebar-body" id="tab-dsl" style="display:none;">
+        <div class="card" style="flex:1; display:flex; flex-direction:column;">
+          <div class="card-title">
+            <span>📝 文本源码（与 Obsidian 脚本通用）</span>
+          </div>
+          <div style="font-size:11.5px; color:var(--text-secondary); margin-bottom:8px; line-height:1.5;">
+            可直接批量粘贴或编辑文献关系，每行一条；也可一键复制到 Obsidian 的 <code class="mono">```plant-pathway</code> 代码块中自动渲染。
+          </div>
+          <textarea id="dslTextarea" class="mono" style="flex:1; min-height:280px;" spellcheck="false"></textarea>
+          <div class="field-row" style="margin-top:8px; margin-bottom:0;">
+            <button class="btn btn-primary" id="btnApplyDsl" style="flex:1; justify-content:center;">同步到画布并排版</button>
+            <button class="btn" id="btnCopyDsl">复制 Obsidian 块</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Interactive SVG Stage -->
+    <main class="stage-wrap" id="stageWrap">
+      <!-- Top-left Canvas Tools -->
+      <div class="canvas-controls">
+        <div class="floating-bar">
+          <button class="btn btn-icon" id="btnZoomIn" title="放大">＋</button>
+          <button class="btn btn-icon" id="btnZoomOut" title="缩小">－</button>
+          <button class="btn" id="btnFit" title="居中适配画布 (快捷键 F)">适配</button>
+          <button class="btn" id="btnConnectMode" title="拖拽因子连线模式 (也可按住 Shift 拖拽)">🔗 拖线</button>
+          <button class="btn" id="btnEdgeLabels" title="显示或隐藏连线文字备注">🏷 备注</button>
+          <button class="btn btn-icon" id="btnGrid" title="显示/隐藏点阵背景">▦</button>
+        </div>
+      </div>
+
+      <svg id="pathway-svg" xmlns="http://www.w3.org/2000/svg">
+        <defs id="svgDefs"></defs>
+        <g id="viewport">
+          <g id="layer-edges"></g>
+          <g id="layer-draft"></g>
+          <g id="layer-nodes"></g>
+        </g>
+      </svg>
+
+      <!-- Empty State Guide -->
+      <div class="empty-guide" id="emptyGuide" style="display:none;">
+        <div style="font-size:36px;">🌱</div>
+        <h3>开始绘制你的植物生物学调控网络</h3>
+        <p>在左侧输入如 <code class="mono">DELLA -| PIF4</code> 或使用可视化表单添加因子。<br/>随着文献中不断加入新基因，系统将自动选择最优美的排版方式。</p>
+      </div>
+
+      <!-- Bottom-left Legend -->
+      <div class="legend-box" id="legendBox">
+        <div class="legend-header" id="legendToggle">
+          <span>图例说明</span>
+          <span id="legendArrow" style="font-size:11px; color:var(--text-muted);">▾</span>
+        </div>
+        <div id="legendContent">
+          <div class="legend-grid">
+            <div class="legend-row">
+              <svg width="34" height="12"><line x1="2" y1="6" x2="24" y2="6" stroke="var(--promote)" stroke-width="2"/><path d="M 32 6 L 22 2 L 24.5 6 L 22 10 Z" fill="var(--promote)"/></svg>
+              <span>直接促进</span>
+            </div>
+            <div class="legend-row">
+              <svg width="34" height="12"><line x1="2" y1="6" x2="29" y2="6" stroke="var(--inhibit)" stroke-width="2"/><line x1="29" y1="1.5" x2="29" y2="10.5" stroke="var(--inhibit)" stroke-width="2.4" stroke-linecap="round"/></svg>
+              <span>直接抑制</span>
+            </div>
+            <div class="legend-row">
+              <svg width="34" height="12"><line x1="2" y1="6" x2="24" y2="6" stroke="var(--promote)" stroke-width="2" stroke-dasharray="4 3"/><path d="M 32 6 L 22 2 L 24.5 6 L 22 10 Z" fill="var(--promote)"/></svg>
+              <span>间接促进</span>
+            </div>
+            <div class="legend-row">
+              <svg width="34" height="12"><line x1="2" y1="6" x2="29" y2="6" stroke="var(--inhibit)" stroke-width="2" stroke-dasharray="4 3"/><line x1="29" y1="1.5" x2="29" y2="10.5" stroke="var(--inhibit)" stroke-width="2.4" stroke-linecap="round"/></svg>
+              <span>间接抑制</span>
+            </div>
+            <div class="legend-row">
+              <svg width="34" height="12"><line x1="8" y1="6" x2="25" y2="6" stroke="var(--mixed)" stroke-width="2"/><line x1="6" y1="1.5" x2="6" y2="10.5" stroke="var(--inhibit)" stroke-width="2.3" stroke-linecap="round"/><path d="M 32 6 L 23 2 L 25.2 6 L 23 10 Z" fill="var(--promote)"/></svg>
+              <span>双向/负反馈</span>
+            </div>
+            <div class="legend-row">
+              <svg width="34" height="14"><line x1="2" y1="7" x2="32" y2="7" stroke="var(--unknown-line)" stroke-width="2"/><circle cx="17" cy="7" r="6" fill="var(--bg-panel)" stroke="var(--unknown)" stroke-width="1.4"/><text x="17" y="10.2" text-anchor="middle" font-size="9" font-weight="700" fill="var(--unknown)">?</text></svg>
+              <span>未知/存疑</span>
+            </div>
+          </div>
+          <div class="legend-types" id="legendTypes"></div>
+        </div>
+      </div>
+
+      <!-- Inspector Panel -->
+      <div class="inspector" id="inspector"></div>
+
+      <!-- Toast -->
+      <div class="toast" id="toast"></div>
+    </main>
+  </div>
+
+  <!-- Layout Popover -->
+  <div class="popover" id="layoutPopover">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+      <strong style="font-size:13.5px;">✨ 智能排版与拓扑分析</strong>
+      <button class="mini-del" id="btnClosePopover">✕</button>
+    </div>
+    <div id="layoutAnalysisText" style="font-size:12px; color:var(--text-secondary); line-height:1.5;"></div>
+    <div class="metrics-bar" id="metricsBar"></div>
+    <div id="layoutOptions"></div>
+  </div>
+
+  <!-- Export Modal -->
+  <div class="modal-backdrop" id="exportModal">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <strong style="font-size:15px;">导出图表与 Obsidian 集成</strong>
+        <button class="mini-del" id="btnCloseExport" style="font-size:16px;">✕</button>
+      </div>
+      <div style="font-size:12px; color:var(--text-secondary); margin-bottom:10px;">
+        导出高分辨率科研矢量图，或直接无缝导入 Obsidian 笔记与白板（Canvas）。
+      </div>
+      <div class="export-grid">
+        <button class="export-card" id="expSvg">
+          <h4>📐 导出矢量 SVG</h4>
+          <p>无限清晰，可直接导入 Illustrator / Inkscape / BioRender 进行论文组图精修。</p>
+        </button>
+        <button class="export-card" id="expPng">
+          <h4>🖼 导出高清 PNG (3× DPI)</h4>
+          <p>自动包含白色背景与图例，适合直接贴入组会 PPT、Word 或文献笔记。</p>
+        </button>
+        <button class="export-card" id="expCanvas">
+          <h4>🗂 导出 Obsidian Canvas (.canvas)</h4>
+          <p>遵循 JSON Canvas 1.0 规范，放入 Obsidian 库即可作为原生白板继续编辑。</p>
+        </button>
+        <button class="export-card" id="expMarkdown">
+          <h4>📝 导出 Obsidian Markdown 笔记</h4>
+          <p>包含 plant-pathway 脚本块、Mermaid 备份图与完整调控关系证据表格。</p>
+        </button>
+        <button class="export-card" id="expJson">
+          <h4>💾 保存工程文件 (.json)</h4>
+          <p>保存完整节点位置、备注与多文献数据，便于备份或跨设备迁移。</p>
+        </button>
+        <button class="export-card" id="impJson">
+          <h4>📂 导入工程文件 (.json)</h4>
+          <p>从之前保存的 JSON 文件恢复文献调控通路。</p>
+        </button>
+      </div>
+      <input type="file" id="jsonFileInput" accept=".json" style="display:none;" />
+    </div>
+  </div>
+
+  <!-- Hover Tooltip -->
+  <div class="tooltip" id="tooltip"></div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================================
+   * 1. PLANT BIOLOGY NODE TAXONOMY & VISUAL STYLES
+   * ========================================================================= */
+  const NODE_TYPES = {
+    signal:     { name: '环境/信号',  short: '信号',  tier: 0, shape: 'cutrect', fill: '#e6f4fa', stroke: '#2c82a8', text: '#164d66', darkFill: '#18323e', darkStroke: '#58b4db', darkText: '#cdebf7', italic: false },
+    hormone:    { name: '植物激素',   short: '激素',  tier: 1, shape: 'hex',     fill: '#fef4df', stroke: '#c78318', text: '#6e4506', darkFill: '#382a13', darkStroke: '#e6a83e', darkText: '#fde6b8', italic: false },
+    metabolite: { name: '小分子/代谢',short: '小分子',tier: 1, shape: 'diamond', fill: '#e5f7f3', stroke: '#1f8a78', text: '#114d43', darkFill: '#14332d', darkStroke: '#48c4af', darkText: '#c4f2e9', italic: false },
+    protein:    { name: '蛋白/复合体',short: '蛋白',  tier: 2, shape: 'ellipse', fill: '#f1edfa', stroke: '#7156ad', text: '#3a2763', darkFill: '#28203b', darkStroke: '#a289db', darkText: '#dfd5f7', italic: false },
+    ncrna:      { name: '非编码RNA',  short: 'RNA',   tier: 2, shape: 'tag',     fill: '#fcebf1', stroke: '#b8426e', text: '#691c3a', darkFill: '#3b1c28', darkStroke: '#e3749d', darkText: '#fad2e0', italic: false },
+    tf:         { name: '转录因子',   short: 'TF',    tier: 3, shape: 'pill',    fill: '#e8f0fe', stroke: '#3565b8', text: '#1a3a73', darkFill: '#1a2842', darkStroke: '#6d9ced', darkText: '#d4e4ff', italic: false },
+    gene:       { name: '基因',       short: '基因',  tier: 4, shape: 'rect',    fill: '#e9f5ed', stroke: '#2d7a4f', text: '#16452b', darkFill: '#193324', darkStroke: '#56b881', darkText: '#d1f2df', italic: true  },
+    phenotype:  { name: '表型/过程',  short: '表型',  tier: 5, shape: 'double',  fill: '#f1f6e4', stroke: '#5d8225', text: '#324a0f', darkFill: '#253314', darkStroke: '#92be4c', darkText: '#e1f2c2', italic: false },
+  };
+
+  const TYPE_ALIASES = {
+    '基因': 'gene', 'gene': 'gene', 'g': 'gene',
+    '转录因子': 'tf', 'tf': 'tf', '调控因子': 'tf',
+    '蛋白': 'protein', '酶': 'protein', '复合体': 'protein', '受体': 'protein', '激酶': 'protein', 'protein': 'protein', 'p': 'protein',
+    '激素': 'hormone', '植物激素': 'hormone', 'hormone': 'hormone', 'h': 'hormone',
+    '小分子': 'metabolite', '代谢物': 'metabolite', '代谢': 'metabolite', 'metabolite': 'metabolite', 'm': 'metabolite',
+    'rna': 'ncrna', 'mirna': 'ncrna', 'lncrna': 'ncrna', 'sirna': 'ncrna', 'ncrna': 'ncrna', '非编码rna': 'ncrna',
+    '环境': 'signal', '信号': 'signal', '胁迫': 'signal', '光': 'signal', 'signal': 'signal', 'env': 'signal', 's': 'signal',
+    '表型': 'phenotype', '过程': 'phenotype', '发育': 'phenotype', '抗性': 'phenotype', 'phenotype': 'phenotype', 'ph': 'phenotype',
+  };
+
+  function guessNodeType(label) {
+    const s = label.trim();
+    const u = s.toUpperCase();
+    if (/^(ABA|IAA|GA|GA3|JA|JA-ILE|SA|ET|ETHYLENE|BR|CK|CYTOKININ|AUXIN|SL|STRIGOLACTONE|生长素|脱落酸|赤霉素|茉莉酸|水杨酸|乙烯|油菜素内酯|细胞分裂素|独脚金内酯)$/.test(u)) return 'hormone';
+    if (/^(ROS|H2O2|CA2\+|NO|CGMP|ATP|NADPH|SUCROSE|GLUCOSE|活性氧|钙离子|蔗糖|一氧化氮)$/.test(u)) return 'metabolite';
+    if (/^(MIR\d+|MIRNA|LNCRNA|TAS\d+|SI-?RNA)/i.test(s)) return 'ncrna';
+    if (/(干旱|高盐|低温|高温|冷害|热激|光照|蓝光|红光|远红光|紫外|光周期|短日照|长日照|春化|病原|虫害|缺氮|缺磷|胁迫|逆境|LIGHT|DROUGHT|SALT|COLD|HEAT|SHADE|UV-B)/i.test(s)) return 'signal';
+    if (/(开花|萌发|休眠|衰老|气孔|抗旱|抗寒|抗盐|抗病|根发育|侧根|下胚轴|伸长|分蘖|叶绿素|光合|结实|发育|生长|木质素|花青素|FLOWERING|STOMATAL|GERMINATION|SENESCENCE|GROWTH|RESISTANCE)/i.test(s)) return 'phenotype';
+    if (/^(HY5|PIF\d*|ABI[345]|MYB\d*|WRKY\d*|NAC\d*|bHLH\d*|bZIP\d*|ARF\d*|ERF\d*|DREB\d*|CBF\d*|ICE\d*|CO|SOC1|FLC|SVP|CCA1|LHY|TOC1|PRR\d*|ELF\d*|LUX|WUS|STM|BZR1|BES1|EIN3|MYC\d*|JAZ\d*|SPL\d*|TCP\d*|AP\d+|AG|SEP\d*)$/i.test(s)) return 'tf';
+    if (/^(COP1|SPA\d*|DELLA|GAI|RGA|PYR\d*|PYL\d*|PP2C|ABI[12]|SnRK2|OST1|MPK\d*|MAPK|TIR1|COI1|GID1|BRI1|BAK1|FLS2|CLV\d*|CRN|SLAC1|CRY\d*|PHY[A-E]|UVR8|GI|EC|E3)/i.test(s)) return 'protein';
+    return 'gene';
+  }
+
+  /* =========================================================================
+   * 2. DSL PARSER & SERIALIZER (SHARED WITH OBSIDIAN SCRIPT)
+   * ========================================================================= */
+  // Ordered longest-first operator matching
+  const EDGE_OPERATORS = [
+    // Bidirectional mixed & unknown
+    { re: /^<-\.\?\|$/,    sourceEnd: 'arrow', targetEnd: 'bar',   style: 'dashed', unknown: true },
+    { re: /^<\.\.\?\|$/,   sourceEnd: 'arrow', targetEnd: 'bar',   style: 'dashed', unknown: true },
+    { re: /^\|-\.\?>\??$/, sourceEnd: 'bar',   targetEnd: 'arrow', style: 'dashed', unknown: true },
+    { re: /^\|-\.>\?$/,    sourceEnd: 'bar',   targetEnd: 'arrow', style: 'dashed', unknown: true },
+    { re: /^<-\.\|\?$/,    sourceEnd: 'arrow', targetEnd: 'bar',   style: 'dashed', unknown: true },
+    { re: /^<-\?>?\|$/,    sourceEnd: 'arrow', targetEnd: 'bar',   style: 'solid',  unknown: true },
+    { re: /^<--?\|\?$/,    sourceEnd: 'arrow', targetEnd: 'bar',   style: 'solid',  unknown: true },
+    { re: /^\|--?>\?$/,    sourceEnd: 'bar',   targetEnd: 'arrow', style: 'solid',  unknown: true },
+    { re: /^\|-\?->$/,     sourceEnd: 'bar',   targetEnd: 'arrow', style: 'solid',  unknown: true },
+    // Bidirectional symmetric with ?
+    { re: /^<-\.>\?$/,     sourceEnd: 'arrow', targetEnd: 'arrow', style: 'dashed', unknown: true },
+    { re: /^<\.\.>\?$/,    sourceEnd: 'arrow', targetEnd: 'arrow', style: 'dashed', unknown: true },
+    { re: /^<-\.\?->$/,    sourceEnd: 'arrow', targetEnd: 'arrow', style: 'dashed', unknown: true },
+    { re: /^<--?>\?$/,     sourceEnd: 'arrow', targetEnd: 'arrow', style: 'solid',  unknown: true },
+    { re: /^<-\?->$/,      sourceEnd: 'arrow', targetEnd: 'arrow', style: 'solid',  unknown: true },
+    { re: /^\|-\.\|\?$/,   sourceEnd: 'bar',   targetEnd: 'bar',   style: 'dashed', unknown: true },
+    { re: /^\|-\.\?-\|$/,  sourceEnd: 'bar',   targetEnd: 'bar',   style: 'dashed', unknown: true },
+    { re: /^\|--?\|\?$/,   sourceEnd: 'bar',   targetEnd: 'bar',   style: 'solid',  unknown: true },
+    { re: /^\|-\?-\|$/,    sourceEnd: 'bar',   targetEnd: 'bar',   style: 'solid',  unknown: true },
+    // Bidirectional dashed
+    { re: /^<-\.>$|^<\.\.>$|^<-\.->$/,     sourceEnd: 'arrow', targetEnd: 'arrow', style: 'dashed', unknown: false },
+    { re: /^\|-\.\|$|^\|\.\.\|$|^\|-\.-\|$/, sourceEnd: 'bar', targetEnd: 'bar',   style: 'dashed', unknown: false },
+    { re: /^\|-\.>$|^\|-\.->$|^\|..\>$/,   sourceEnd: 'bar',   targetEnd: 'arrow', style: 'dashed', unknown: false },
+    { re: /^<-\.\|$|^<\.\.\|$|^<-\.-\|$/,  sourceEnd: 'arrow', targetEnd: 'bar',   style: 'dashed', unknown: false },
+    // Bidirectional solid
+    { re: /^<--?>$|^↔$/,                   sourceEnd: 'arrow', targetEnd: 'arrow', style: 'solid',  unknown: false },
+    { re: /^\|--?\|$/,                     sourceEnd: 'bar',   targetEnd: 'bar',   style: 'solid',  unknown: false },
+    { re: /^\|--?>$/,                      sourceEnd: 'bar',   targetEnd: 'arrow', style: 'solid',  unknown: false },
+    { re: /^<--?\|$/,                      sourceEnd: 'arrow', targetEnd: 'bar',   style: 'solid',  unknown: false },
+    // Unidirectional with ?
+    { re: /^-\.>\?$|^-\.\?>?$|^\.\.>\?$|^-\.\?->$/, sourceEnd: 'none', targetEnd: 'arrow', style: 'dashed', unknown: true },
+    { re: /^-\.\|\?$|^-\.-\|\?$|^\.\.\|\?$|^-\.\?-\|$/, sourceEnd: 'none', targetEnd: 'bar', style: 'dashed', unknown: true },
+    { re: /^--?>\?$|^-\?->$/,              sourceEnd: 'none',  targetEnd: 'arrow', style: 'solid',  unknown: true },
+    { re: /^--?\|\?$|^-\?-\|$/,            sourceEnd: 'none',  targetEnd: 'bar',   style: 'solid',  unknown: true },
+    // Pure unknown
+    { re: /^-\.\?-?$|^\.\.\?\.\.?$|^-\.\?-\.$/, sourceEnd: 'none', targetEnd: 'none', style: 'dashed', unknown: true },
+    { re: /^--?\?--?$|^\?$/,               sourceEnd: 'none',  targetEnd: 'none',  style: 'solid',  unknown: true },
+    // Unidirectional dashed
+    { re: /^-\.>$|^-\.->$|^-\.-?>$|^-->\.$|^\.\.>$/, sourceEnd: 'none', targetEnd: 'arrow', style: 'dashed', unknown: false },
+    { re: /^-\.\|$|^-\.-\|$|^\.\.\|$|^--\|\.$/, sourceEnd: 'none', targetEnd: 'bar', style: 'dashed', unknown: false },
+    // Unidirectional solid
+    { re: /^--?>$|^→$/,                    sourceEnd: 'none',  targetEnd: 'arrow', style: 'solid',  unknown: false },
+    { re: /^--?\|$|^⊣$|^┫$/,               sourceEnd: 'none',  targetEnd: 'bar',   style: 'solid',  unknown: false },
+    // Plain undirected line
+    { re: /^--$/,                          sourceEnd: 'none',  targetEnd: 'none',  style: 'solid',  unknown: false },
+    { re: /^-\.-$|^\.\.$/,                 sourceEnd: 'none',  targetEnd: 'none',  style: 'dashed', unknown: false },
+  ];
+
+  // Regex to split a line into tokens [node, op, node, op, node...]
+  const OP_TOKEN_REGEX = /(\s+(?:<-\.\?\|>|<\.\.\?\||\|-\.\?>\??|\|-\.>\?|<-\.\|\?|<-\?>?\||<--?\|\?|\|--?>\?|\|-\?->|<-\.>\?|<\.\.>\?|<-\.\?->|<--?>\?|<-\?->|\|-\.\|\?|\|-\.\?-\||\|--?\|\?|\|-\?-\||<-\.->|<-\.>|<\.\.>|\|-\.-\||\|-\.\||\|\.\.\||\|-\.->|\|-\.>|\|\.\.>|<-\.-\||<-\.\||<\.\.\||<-->|<->|↔|\|--\||\|-\||\|-->|\|->|<--\||<-\||-\.\?->|-\.>\?|\.\.>\?|-\.\?-\||-\.-\|\?|-\.\|\?|\.\.\|\?|--?>\?|-\?->|--?\|\?|-\?-\||-\.\?-\.|-\.\?-?|\.\.\?\.\.?|--?\?--?|\?|-\.->|-\.>|-->\.|\.\.>|-\.-\||-\.\||\.\.\||--\|\.|-->|->|→|--\||-\||⊣|┫|-\.-|\.\.|--)\s+)/;
+
+  function normalizeLine(raw) {
+    return raw
+      .replace(/？/g, '?')
+      .replace(/：/g, ':')
+      .replace(/【/g, '[')
+      .replace(/】/g, ']')
+      .replace(/—/g, '--')
+      .replace(/－/g, '-')
+      .replace(/＞/g, '>')
+      .replace(/＜/g, '<')
+      .replace(/｜/g, '|')
+      .trim();
+  }
+
+  function parseNodeToken(token) {
+    let s = token.trim();
+    let type = null;
+    const m = s.match(/^(.*?)\[([^\]]+)\]\s*$/);
+    if (m) {
+      s = m[1].trim();
+      const rawType = m[2].trim().toLowerCase();
+      type = TYPE_ALIASES[rawType] || null;
+    }
+    return { label: s, explicitType: type };
+  }
+
+  function matchOperator(opStr) {
+    const clean = opStr.trim();
+    for (const def of EDGE_OPERATORS) {
+      if (def.re.test(clean)) return { ...def };
+    }
+    return null;
+  }
+
+  function parseDslLine(rawLine) {
+    const line = normalizeLine(rawLine);
+    if (!line || line.startsWith('#') || line.startsWith('//')) return null;
+
+    // Extract optional trailing note after `:` (avoid matching inside brackets or URLs)
+    let mainPart = line;
+    let edgeNote = '';
+    const colonIdx = line.indexOf(':');
+    if (colonIdx > 0) {
+      mainPart = line.slice(0, colonIdx).trim();
+      edgeNote = line.slice(colonIdx + 1).trim();
+    }
+
+    // Pad tight operators if user omitted spaces, e.g. "DELLA-|PIF4" or "A->B"
+    // Carefully avoid breaking hyphenated gene names like "JA-Ile" or "UV-B" or "miR-156"
+    const padded = mainPart.replace(
+      /(<-\.\?\|>|<\.\.\?\||\|-\.\?>\??|\|-\.>\?|<-\.\|\?|<--?\|\?|\|--?>\?|\|-\?->|<-\.>\?|<\.\.>\?|<-\.\?->|<--?>\?|<-\?->|\|-\.\|\?|\|-\.\?-\||\|--?\|\?|\|-\?-\||<-\.->|<-\.>|<\.\.>|\|-\.-\||\|-\.\||\|\.\.\||\|-\.->|\|-\.>|\|\.\.>|<-\.-\||<-\.\||<\.\.\||<-->|<->|↔|\|--\||\|-\||\|-->|\|->|<--\||<-\||-\.\?->|-\.>\?|\.\.>\?|-\.\?-\||-\.-\|\?|-\.\|\?|\.\.\|\?|--?>\?|-\?->|--?\|\?|-\?-\||-\.\?-\.|-\.\?-?|\.\.\?\.\.?|--?\?--?|-\.->|-\.>|-->\.|\.\.>|-\.-\||-\.\||\.\.\||--\|\.|-->|->|→|--\||-\||⊣|┫)/g,
+      ' $1 '
+    ).replace(/\s+/g, ' ').trim();
+
+    const parts = padded.split(OP_TOKEN_REGEX).map(p => p.trim()).filter(Boolean);
+    if (parts.length === 1) {
+      // Standalone node declaration: "FLC[基因] : 抑制开花"
+      const node = parseNodeToken(parts[0]);
+      if (!node.label) return null;
+      return { nodes: [{ ...node, note: edgeNote }], edges: [] };
+    }
+
+    if (parts.length >= 3 && parts.length % 2 === 1) {
+      const parsedNodes = [];
+      const parsedEdges = [];
+      for (let i = 0; i < parts.length; i += 2) {
+        const n = parseNodeToken(parts[i]);
+        if (!n.label) return null;
+        parsedNodes.push(n);
+      }
+      for (let i = 1; i < parts.length; i += 2) {
+        const op = matchOperator(parts[i]);
+        if (!op) return null;
+        const src = parsedNodes[(i - 1) / 2];
+        const tgt = parsedNodes[(i + 1) / 2];
+        parsedEdges.push({
+          sourceLabel: src.label,
+          targetLabel: tgt.label,
+          sourceEnd: op.sourceEnd,
+          targetEnd: op.targetEnd,
+          style: op.style,
+          unknown: op.unknown,
+          label: (i === parts.length - 2) ? edgeNote : '',
+        });
+      }
+      return { nodes: parsedNodes, edges: parsedEdges };
+    }
+    return null;
+  }
+
+  function edgeToOperator(e) {
+    const dashed = e.style === 'dashed';
+    const q = e.unknown;
+    const s = e.sourceEnd, t = e.targetEnd;
+    if (s === 'none' && t === 'arrow') return dashed ? (q ? '-.>?' : '-.>') : (q ? '->?' : '->');
+    if (s === 'none' && t === 'bar')   return dashed ? (q ? '-.|?' : '-.|') : (q ? '-|?' : '-|');
+    if (s === 'arrow' && t === 'arrow') return dashed ? (q ? '<-.>?' : '<-.>') : (q ? '<->?' : '<->');
+    if (s === 'bar' && t === 'bar')     return dashed ? (q ? '|-.|?' : '|-.|') : (q ? '|-|?' : '|-|');
+    if (s === 'bar' && t === 'arrow')   return dashed ? (q ? '|-.>?' : '|-.>') : (q ? '|->?' : '|->');
+    if (s === 'arrow' && t === 'bar')   return dashed ? (q ? '<-.|?' : '<-.|') : (q ? '<-|?' : '<-|');
+    if (s === 'none' && t === 'none')   return dashed ? (q ? '-.?-' : '-.-') : (q ? '-?-' : '--');
+    if (s === 'arrow' && t === 'none')  return dashed ? (q ? '<-.?' : '<-.') : (q ? '<-?' : '<-');
+    if (s === 'bar' && t === 'none')    return dashed ? (q ? '|-.?' : '|-.') : (q ? '|-?' : '|-');
+    return '->';
+  }
+
+  function serializeGraphToDsl(graph) {
+    const lines = [];
+    const nodeMap = new Map(graph.nodes.map(n => [n.id, n]));
+    const declaredTypes = new Set();
+
+    function fmtNode(n) {
+      if (!declaredTypes.has(n.id)) {
+        declaredTypes.add(n.id);
+        const typeShort = NODE_TYPES[n.type]?.short || '基因';
+        return `${n.label}[${typeShort}]`;
+      }
+      return n.label;
+    }
+
+    const connected = new Set();
+    for (const e of graph.edges) {
+      const u = nodeMap.get(e.source), v = nodeMap.get(e.target);
+      if (!u || !v) continue;
+      connected.add(u.id); connected.add(v.id);
+      let op = edgeToOperator(e);
+      let src = u, tgt = v;
+      // Handle reverse-only edges cleanly
+      if (e.sourceEnd !== 'none' && e.targetEnd === 'none') {
+        src = v; tgt = u;
+        op = edgeToOperator({ ...e, sourceEnd: 'none', targetEnd: e.sourceEnd });
+      }
+      const note = (e.label || e.note || '').trim();
+      lines.push(`${fmtNode(src)} ${op} ${fmtNode(tgt)}${note ? ' : ' + note : ''}`);
+    }
+    for (const n of graph.nodes) {
+      if (!connected.has(n.id)) {
+        const note = (n.note || '').trim();
+        lines.push(`${fmtNode(n)}${note ? ' : ' + note : ''}`);
+      }
+    }
+    return lines.join('\n');
+  }
+
+  /* =========================================================================
+   * 3. NODE SIZING & SHAPE GEOMETRY ENGINE
+   * ========================================================================= */
+  function estimateTextWidth(str) {
+    let w = 0;
+    for (const ch of str) {
+      if (/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(ch)) w += 13.5;
+      else if (/[A-ZMW]/.test(ch)) w += 9.2;
+      else if (/[ijlI1.,!|]/.test(ch)) w += 4.8;
+      else w += 7.6;
+    }
+    return w;
+  }
+
+  function getNodeSize(node) {
+    const textW = estimateTextWidth(node.label);
+    const shape = NODE_TYPES[node.type]?.shape || 'rect';
+    let padX = 28;
+    if (shape === 'diamond') padX = 46;
+    else if (shape === 'hex' || shape === 'cutrect') padX = 38;
+    else if (shape === 'ellipse') padX = 36;
+    else if (shape === 'pill') padX = 34;
+
+    const w = Math.max(92, Math.min(208, Math.round(textW + padX)));
+    const h = shape === 'diamond' ? Math.max(48, Math.min(68, Math.round(w * 0.44))) : (shape === 'ellipse' ? 46 : 42);
+    return { w, h };
+  }
+
+  // Exact ray intersection from node center (0,0) in direction (dx, dy) to shape border
+  function shapeBorderDistance(node, dx, dy) {
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return 24;
+    const ux = dx / len, uy = dy / len;
+    const { w, h } = getNodeSize(node);
+    const a = w / 2, b = h / 2;
+    const shape = NODE_TYPES[node.type]?.shape || 'rect';
+
+    if (shape === 'ellipse') {
+      return 1 / Math.hypot(ux / a, uy / b);
+    }
+    if (shape === 'diamond') {
+      return 1 / (Math.abs(ux) / a + Math.abs(uy) / b);
+    }
+    if (shape === 'hex') {
+      const cut = Math.min(14, a * 0.28);
+      const pts = [
+        [a, 0], [a - cut, b], [-a + cut, b],
+        [-a, 0], [-a + cut, -b], [a - cut, -b]
+      ];
+      return rayPolygonDistance(ux, uy, pts);
+    }
+    if (shape === 'cutrect') {
+      const cut = 10;
+      const pts = [
+        [a - cut, -b], [a, -b + cut], [a, b - cut], [a - cut, b],
+        [-a + cut, b], [-a, b - cut], [-a, -b + cut], [-a + cut, -b]
+      ];
+      return rayPolygonDistance(ux, uy, pts);
+    }
+    if (shape === 'pill') {
+      const r = b;
+      const rectHalfW = Math.max(0, a - r);
+      // Capsule intersection
+      const tx = Math.abs(ux) > 1e-6 ? a / Math.abs(ux) : Infinity;
+      const ty = Math.abs(uy) > 1e-6 ? b / Math.abs(uy) : Infinity;
+      const tBox = Math.min(tx, ty);
+      const px = Math.abs(ux * tBox), py = Math.abs(uy * tBox);
+      if (px <= rectHalfW) return tBox;
+      // Solve ray hitting circle centered at (rectHalfW, 0) with radius r
+      const cx = ux >= 0 ? rectHalfW : -rectHalfW;
+      const B = -2 * (ux * cx);
+      const C = cx * cx - r * r;
+      const disc = Math.max(0, B * B - 4 * C);
+      return (-B + Math.sqrt(disc)) / 2;
+    }
+    // Rounded rectangle (rect, double, tag)
+    const r = shape === 'double' ? 10 : 8;
+    const tx = Math.abs(ux) > 1e-6 ? a / Math.abs(ux) : Infinity;
+    const ty = Math.abs(uy) > 1e-6 ? b / Math.abs(uy) : Infinity;
+    const tBox = Math.min(tx, ty);
+    const ix = Math.abs(ux * tBox), iy = Math.abs(uy * tBox);
+    if (ix > a - r && iy > b - r) {
+      const cx = (ux >= 0 ? 1 : -1) * (a - r);
+      const cy = (uy >= 0 ? 1 : -1) * (b - r);
+      const B = -2 * (ux * cx + uy * cy);
+      const C = cx * cx + cy * cy - r * r;
+      const disc = Math.max(0, B * B - 4 * C);
+      return (-B + Math.sqrt(disc)) / 2;
+    }
+    return tBox;
+  }
+
+  function rayPolygonDistance(ux, uy, pts) {
+    let minT = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const [x1, y1] = pts[i];
+      const [x2, y2] = pts[(i + 1) % pts.length];
+      const ex = x2 - x1, ey = y2 - y1;
+      const denom = ux * ey - uy * ex;
+      if (Math.abs(denom) < 1e-9) continue;
+      const t = (x1 * ey - y1 * ex) / denom;
+      const s = (x1 * uy - y1 * ux) / denom;
+      if (t > 0 && s >= -1e-6 && s <= 1 + 1e-6 && t < minT) minT = t;
+    }
+    return isFinite(minT) ? minT : 30;
+  }
+
+  /* =========================================================================
+   * 4. TOPOLOGY ANALYZER & SMART AUTO-LAYOUT ENGINE (5 ALGORITHMS + PACKING)
+   * ========================================================================= */
+  const LAYOUT_META = {
+    auto:            { name: '智能自动排版',     short: '智能自动',   desc: '根据因子数量、信号级联深度、核心枢纽度与反馈环路占比，动态选择最优排版。' },
+    hierarchical_tb: { name: '垂直层级通路 (TB)', short: '垂直层级',   desc: '经典植物信号通路排版（环境→激素→蛋白/TF→基因→表型），自上而下清晰呈现因果链。' },
+    hierarchical_lr: { name: '横向通路流 (LR)',   short: '横向流程',   desc: '适合多级长链信号级联，自左向右充分利用宽屏空间，避免画面过于细长。' },
+    radial:          { name: '核心枢纽放射排版',  short: '枢纽放射',   desc: '适合围绕核心转录因子或激素展开的多靶基因网络，突出中心枢纽且无重叠。' },
+    circular:        { name: '环形反馈排版',      short: '环形反馈',   desc: '适合生物钟振荡器、相互抑制开关等强反馈回路，对称呈现双向拮抗关系。' },
+    force:           { name: '力导向网状排版',    short: '力导向网状', desc: '适合复杂多激素交叉互作网络，平衡连线长度、减少交叉并保留生物学流向感。' },
+  };
+
+  function findConnectedComponents(nodes, edges) {
+    const adj = new Map(nodes.map(n => [n.id, new Set()]));
+    for (const e of edges) {
+      if (adj.has(e.source) && adj.has(e.target)) {
+        adj.get(e.source).add(e.target);
+        adj.get(e.target).add(e.source);
+      }
+    }
+    const visited = new Set();
+    const comps = [];
+    for (const n of nodes) {
+      if (visited.has(n.id)) continue;
+      const compNodes = [];
+      const queue = [n.id];
+      visited.add(n.id);
+      while (queue.length) {
+        const cur = queue.shift();
+        compNodes.push(cur);
+        for (const nxt of adj.get(cur)) {
+          if (!visited.has(nxt)) { visited.add(nxt); queue.push(nxt); }
+        }
+      }
+      const idSet = new Set(compNodes);
+      const compEdges = edges.filter(e => idSet.has(e.source) && idSet.has(e.target));
+      comps.push({
+        nodes: nodes.filter(x => idSet.has(x.id)),
+        edges: compEdges
+      });
+    }
+    comps.sort((a, b) => b.nodes.length - a.nodes.length);
+    return comps;
+  }
+
+  function getDirectedPairs(edges) {
+    const pairs = [];
+    for (const e of edges) {
+      if (e.source === e.target) continue;
+      if (e.sourceEnd === 'none' && e.targetEnd !== 'none') {
+        pairs.push([e.source, e.target]);
+      } else if (e.sourceEnd !== 'none' && e.targetEnd === 'none') {
+        pairs.push([e.target, e.source]);
+      } else if (e.sourceEnd !== 'none' && e.targetEnd !== 'none') {
+        pairs.push([e.source, e.target]);
+        pairs.push([e.target, e.source]);
+      } else {
+        // Undirected unknown edge: treat weakly for connectivity, not forcing cycle
+      }
+    }
+    return pairs;
+  }
+
+  function tarjanSCC(nodeIds, dirPairs) {
+    const adj = new Map(nodeIds.map(id => [id, []]));
+    for (const [u, v] of dirPairs) {
+      if (adj.has(u) && adj.has(v)) adj.get(u).push(v);
+    }
+    let idx = 0;
+    const index = new Map(), lowlink = new Map(), onStack = new Set(), stack = [];
+    const sccs = [];
+
+    function strongConnect(v) {
+      index.set(v, idx); lowlink.set(v, idx); idx++;
+      stack.push(v); onStack.add(v);
+      for (const w of adj.get(v)) {
+        if (!index.has(w)) {
+          strongConnect(w);
+          lowlink.set(v, Math.min(lowlink.get(v), lowlink.get(w)));
+        } else if (onStack.has(w)) {
+          lowlink.set(v, Math.min(lowlink.get(v), index.get(w)));
+        }
+      }
+      if (lowlink.get(v) === index.get(v)) {
+        const scc = [];
+        let w;
+        do {
+          w = stack.pop(); onStack.delete(w); scc.push(w);
+        } while (w !== v);
+        sccs.push(scc);
+      }
+    }
+    for (const id of nodeIds) {
+      if (!index.has(id)) strongConnect(id);
+    }
+    return sccs;
+  }
+
+  // Greedy feedback arc set (respecting plant-biology semantic tier direction!)
+  function orientAcyclic(nodes, edges) {
+    const nodeMap = new Map(nodes.map(n => [n.id, n]));
+    const remaining = new Set(nodes.map(n => n.id));
+    const adjOut = new Map(nodes.map(n => [n.id, []]));
+    const adjIn = new Map(nodes.map(n => [n.id, []]));
+
+    const rawDir = [];
+    for (const e of edges) {
+      if (e.source === e.target) continue;
+      if (e.sourceEnd === 'none' && e.targetEnd !== 'none') {
+        rawDir.push({ u: e.source, v: e.target, edge: e, bidir: false });
+      } else if (e.sourceEnd !== 'none' && e.targetEnd === 'none') {
+        rawDir.push({ u: e.target, v: e.source, edge: e, bidir: false });
+      } else {
+        // Bidirectional or undirected: orient from lower biological tier to higher tier
+        const tu = NODE_TYPES[nodeMap.get(e.source)?.type]?.tier ?? 3;
+        const tv = NODE_TYPES[nodeMap.get(e.target)?.type]?.tier ?? 3;
+        if (tu <= tv) rawDir.push({ u: e.source, v: e.target, edge: e, bidir: true });
+        else rawDir.push({ u: e.target, v: e.source, edge: e, bidir: true });
+      }
+    }
+
+    for (const d of rawDir) {
+      if (!d.bidir) {
+        adjOut.get(d.u).push(d.v);
+        adjIn.get(d.v).push(d.u);
+      }
+    }
+
+    const left = [], right = [];
+    while (remaining.size > 0) {
+      // Remove pure sinks
+      let progressed = true;
+      while (progressed) {
+        progressed = false;
+        for (const id of [...remaining]) {
+          const outDeg = adjOut.get(id).filter(x => remaining.has(x)).length;
+          if (outDeg === 0) {
+            right.unshift(id);
+            remaining.delete(id);
+            progressed = true;
+          }
+        }
+      }
+      // Remove pure sources
+      progressed = true;
+      while (progressed) {
+        progressed = false;
+        for (const id of [...remaining]) {
+          const inDeg = adjIn.get(id).filter(x => remaining.has(x)).length;
+          if (inDeg === 0) {
+            left.push(id);
+            remaining.delete(id);
+            progressed = true;
+          }
+        }
+      }
+      if (remaining.size > 0) {
+        let bestId = null, bestScore = -Infinity;
+        for (const id of remaining) {
+          const outDeg = adjOut.get(id).filter(x => remaining.has(x)).length;
+          const inDeg = adjIn.get(id).filter(x => remaining.has(x)).length;
+          const tier = NODE_TYPES[nodeMap.get(id)?.type]?.tier ?? 3;
+          // Prefer placing lower biological tier & higher net-outflow earlier
+          const score = (outDeg - inDeg) * 3 - tier * 0.85;
+          if (score > bestScore) { bestScore = score; bestId = id; }
+        }
+        left.push(bestId);
+        remaining.delete(bestId);
+      }
+    }
+
+    const order = [...left, ...right];
+    const pos = new Map(order.map((id, i) => [id, i]));
+    const dagEdges = [];
+    const feedbackEdgeIds = new Set();
+
+    for (const d of rawDir) {
+      if (pos.get(d.u) < pos.get(d.v)) {
+        dagEdges.push({ u: d.u, v: d.v, edge: d.edge, reversed: false });
+      } else {
+        dagEdges.push({ u: d.v, v: d.u, edge: d.edge, reversed: true });
+        if (!d.bidir) feedbackEdgeIds.add(d.edge.id);
+      }
+    }
+    return { order, dagEdges, feedbackEdgeIds };
+  }
+
+  function computeRanks(nodes, edges) {
+    const { order, dagEdges, feedbackEdgeIds } = orientAcyclic(nodes, edges);
+    const nodeMap = new Map(nodes.map(n => [n.id, n]));
+    const parents = new Map(nodes.map(n => [n.id, []]));
+    const children = new Map(nodes.map(n => [n.id, []]));
+    for (const de of dagEdges) {
+      if (de.u === de.v) continue;
+      children.get(de.u).push(de.v);
+      parents.get(de.v).push(de.u);
+    }
+
+    const rank = new Map(nodes.map(n => [n.id, 0]));
+    for (const id of order) {
+      let r = 0;
+      for (const p of parents.get(id)) {
+        r = Math.max(r, rank.get(p) + 1);
+      }
+      rank.set(id, r);
+    }
+
+    // Tighten floating roots closer to their children (unless signal/environment)
+    for (let i = order.length - 1; i >= 0; i--) {
+      const id = order[i];
+      if (parents.get(id).length === 0 && children.get(id).length > 0) {
+        const type = nodeMap.get(id)?.type;
+        if (type !== 'signal') {
+          const minChildRank = Math.min(...children.get(id).map(c => rank.get(c)));
+          rank.set(id, Math.max(0, minChildRank - 1));
+        }
+      }
+    }
+
+    // Align phenotype sink nodes nicely to bottom layer if they have no outgoing DAG edges
+    let maxRank = 0;
+    for (const r of rank.values()) if (r > maxRank) maxRank = r;
+    if (maxRank >= 2) {
+      for (const n of nodes) {
+        if (n.type === 'phenotype' && children.get(n.id).length === 0 && parents.get(n.id).length > 0) {
+          rank.set(n.id, maxRank);
+        }
+      }
+    }
+
+    // Normalize ranks to start at 0
+    const minRank = Math.min(...rank.values());
+    for (const [id, r] of rank) rank.set(id, r - minRank);
+    maxRank -= minRank;
+
+    const layers = Array.from({ length: maxRank + 1 }, () => []);
+    for (const n of nodes) layers[rank.get(n.id)].push(n.id);
+    const maxLayerWidth = Math.max(1, ...layers.map(l => l.length));
+
+    return { rank, layers, depth: maxRank + 1, maxLayerWidth, dagEdges, feedbackEdgeIds };
+  }
+
+  function analyzeTopology(nodes, edges) {
+    const N = nodes.length;
+    const E = edges.length;
+    if (N === 0) {
+      return {
+        N: 0, E: 0, components: 0, depth: 0, maxLayerWidth: 0,
+        cycleRatio: 0, maxDeg: 0, avgDeg: 0, topHubShare: 0, hubNode: null,
+        recommended: 'hierarchical_tb',
+        reason: '空白画布，默认准备垂直层级信号通路排版。'
+      };
+    }
+
+    const comps = findConnectedComponents(nodes, edges);
+    const main = comps[0];
+    const nMain = main.nodes.length;
+    const eMain = main.edges.length;
+
+    // Undirected degree stats on largest component
+    const deg = new Map(main.nodes.map(n => [n.id, 0]));
+    const uniquePairs = new Set();
+    for (const e of main.edges) {
+      if (e.source === e.target) continue;
+      const key = e.source < e.target ? `${e.source}|${e.target}` : `${e.target}|${e.source}`;
+      if (!uniquePairs.has(key)) {
+        uniquePairs.add(key);
+        deg.set(e.source, (deg.get(e.source) || 0) + 1);
+        deg.set(e.target, (deg.get(e.target) || 0) + 1);
+      }
+    }
+    const uniqueE = uniquePairs.size;
+    let maxDeg = 0, hubId = main.nodes[0].id;
+    let leafCount = 0;
+    for (const [id, d] of deg) {
+      if (d > maxDeg) { maxDeg = d; hubId = id; }
+      if (d <= 1) leafCount++;
+    }
+    const hubNode = main.nodes.find(n => n.id === hubId);
+    const avgDeg = nMain > 0 ? (2 * uniqueE) / nMain : 0;
+    const topHubShare = uniqueE > 0 ? maxDeg / uniqueE : 0;
+    const leafRatio = nMain > 0 ? leafCount / nMain : 0;
+
+    // SCC & cycle ratio on largest component
+    const dirPairs = getDirectedPairs(main.edges);
+    const sccs = tarjanSCC(main.nodes.map(n => n.id), dirPairs);
+    const cycleNodes = sccs.filter(c => c.length >= 2).reduce((acc, c) => acc + c.length, 0);
+    const cycleRatio = nMain > 0 ? cycleNodes / nMain : 0;
+
+    // Hierarchy depth & width on largest component
+    const { depth, maxLayerWidth } = computeRanks(main.nodes, main.edges);
+
+    // Decision logic
+    let recommended = 'hierarchical_tb';
+    let reason = '';
+
+    if (N <= 2) {
+      recommended = 'hierarchical_tb';
+      reason = '当前因子较少，采用简洁的自上而下通路排版。';
+    } else if (nMain >= 3 && nMain <= 10 && cycleRatio >= 0.55 && avgDeg >= 1.75) {
+      recommended = 'circular';
+      reason = `检测到强相互调控/反馈回路（${Math.round(cycleRatio * 100)}% 因子处于环路中），环形排版最清晰呈现振荡与拮抗。`;
+    } else if (nMain >= 6 && maxDeg >= 4 && ((depth <= 4 && topHubShare >= 0.55) || (depth <= 3 && maxDeg >= 5 && leafRatio >= 0.52))) {
+      recommended = 'radial';
+      reason = `检测到核心调控枢纽「${hubNode.label}」（连接 ${maxDeg} 个因子），放射状排版突出中心且避免层级过宽。`;
+    } else if ((nMain >= 10 && cycleRatio >= 0.30 && avgDeg >= 2.15) || (nMain >= 13 && avgDeg >= 2.7) || (cycleRatio >= 0.45 && nMain > 10)) {
+      recommended = 'force';
+      reason = `检测到多分支交叉互作与复杂反馈网络（${nMain} 个核心因子，平均连接度 ${avgDeg.toFixed(1)}），力导向排版能有效降低连线交叉。`;
+    } else if (depth >= 6 && (depth / Math.max(maxLayerWidth, 1) >= 2.2)) {
+      recommended = 'hierarchical_lr';
+      reason = `检测到较长的多级信号级联（深度 ${depth} 层、最宽 ${maxLayerWidth} 节点），横向通路流更契合宽屏阅读。`;
+    } else {
+      recommended = 'hierarchical_tb';
+      reason = `检测到清晰的上下游层级调控结构（深度 ${depth} 层、环路占比 ${Math.round(cycleRatio * 100)}%），经典垂直通路排版最直观。`;
+    }
+
+    return {
+      N, E, components: comps.length, depth, maxLayerWidth,
+      cycleRatio, maxDeg, avgDeg, topHubShare, hubNode,
+      recommended, reason
+    };
+  }
+
+  // --- Layout 1 & 2: Sugiyama Hierarchical (TB / LR) ---
+  function layoutHierarchicalComponent(nodes, edges, horizontal = false) {
+    if (nodes.length === 1) return new Map([[nodes[0].id, { x: 0, y: 0 }]]);
+    const nodeMap = new Map(nodes.map(n => [n.id, n]));
+    const { rank, layers, dagEdges } = computeRanks(nodes, edges);
+
+    // Insert virtual dummy nodes for multi-layer edges to minimize crossings
+    let dummySeq = 0;
+    const layerNodes = layers.map(l => [...l]);
+    const adjDown = new Map();
+    const adjUp = new Map();
+    const ensureAdj = id => {
+      if (!adjDown.has(id)) adjDown.set(id, []);
+      if (!adjUp.has(id)) adjUp.set(id, []);
+    };
+    nodes.forEach(n => ensureAdj(n.id));
+
+    for (const de of dagEdges) {
+      const ru = rank.get(de.u), rv = rank.get(de.v);
+      if (ru >= rv) continue;
+      let prev = de.u;
+      for (let r = ru + 1; r < rv; r++) {
+        const dId = `__dummy_${dummySeq++}`;
+        ensureAdj(dId);
+        layerNodes[r].push(dId);
+        adjDown.get(prev).push(dId);
+        adjUp.get(dId).push(prev);
+        prev = dId;
+      }
+      adjDown.get(prev).push(de.v);
+      adjUp.get(de.v).push(prev);
+    }
+
+    // Crossing minimization: 12 alternating barycenter sweeps + adjacent swap
+    const countPairCrossings = (upper, lower) => {
+      const posL = new Map(lower.map((id, i) => [id, i]));
+      const edgesPos = [];
+      upper.forEach((u, ui) => {
+        for (const v of (adjDown.get(u) || [])) {
+          if (posL.has(v)) edgesPos.push([ui, posL.get(v)]);
+        }
+      });
+      let cross = 0;
+      for (let i = 0; i < edgesPos.length; i++) {
+        for (let j = i + 1; j < edgesPos.length; j++) {
+          if ((edgesPos[i][0] - edgesPos[j][0]) * (edgesPos[i][1] - edgesPos[j][1]) < 0) cross++;
+        }
+      }
+      return cross;
+    };
+
+    const totalCrossings = arr => {
+      let c = 0;
+      for (let r = 0; r < arr.length - 1; r++) c += countPairCrossings(arr[r], arr[r + 1]);
+      return c;
+    };
+
+    let bestOrder = layerNodes.map(l => [...l]);
+    let bestCross = totalCrossings(bestOrder);
+
+    for (let iter = 0; iter < 12; iter++) {
+      // Top-down sweep
+      for (let r = 1; r < layerNodes.length; r++) {
+        const prevPos = new Map(layerNodes[r - 1].map((id, i) => [id, i]));
+        const curIdx = new Map(layerNodes[r].map((id, i) => [id, i]));
+        layerNodes[r].sort((a, b) => {
+          const pa = (adjUp.get(a) || []).filter(x => prevPos.has(x));
+          const pb = (adjUp.get(b) || []).filter(x => prevPos.has(x));
+          const ba = pa.length ? pa.reduce((s, x) => s + prevPos.get(x), 0) / pa.length : curIdx.get(a);
+          const bb = pb.length ? pb.reduce((s, x) => s + prevPos.get(x), 0) / pb.length : curIdx.get(b);
+          return ba !== bb ? ba - bb : curIdx.get(a) - curIdx.get(b);
+        });
+      }
+      // Bottom-up sweep
+      for (let r = layerNodes.length - 2; r >= 0; r--) {
+        const nextPos = new Map(layerNodes[r + 1].map((id, i) => [id, i]));
+        const curIdx = new Map(layerNodes[r].map((id, i) => [id, i]));
+        layerNodes[r].sort((a, b) => {
+          const na = (adjDown.get(a) || []).filter(x => nextPos.has(x));
+          const nb = (adjDown.get(b) || []).filter(x => nextPos.has(x));
+          const ba = na.length ? na.reduce((s, x) => s + nextPos.get(x), 0) / na.length : curIdx.get(a);
+          const bb = nb.length ? nb.reduce((s, x) => s + nextPos.get(x), 0) / nb.length : curIdx.get(b);
+          return ba !== bb ? ba - bb : curIdx.get(a) - curIdx.get(b);
+        });
+      }
+      // Local adjacent transpose refinement
+      for (let r = 0; r < layerNodes.length; r++) {
+        for (let i = 0; i < layerNodes[r].length - 1; i++) {
+          const before = (r > 0 ? countPairCrossings(layerNodes[r - 1], layerNodes[r]) : 0)
+                       + (r < layerNodes.length - 1 ? countPairCrossings(layerNodes[r], layerNodes[r + 1]) : 0);
+          [layerNodes[r][i], layerNodes[r][i + 1]] = [layerNodes[r][i + 1], layerNodes[r][i]];
+          const after = (r > 0 ? countPairCrossings(layerNodes[r - 1], layerNodes[r]) : 0)
+                      + (r < layerNodes.length - 1 ? countPairCrossings(layerNodes[r], layerNodes[r + 1]) : 0);
+          if (after >= before) {
+            [layerNodes[r][i], layerNodes[r][i + 1]] = [layerNodes[r][i + 1], layerNodes[r][i]];
+          }
+        }
+      }
+      const c = totalCrossings(layerNodes);
+      if (c < bestCross) {
+        bestCross = c;
+        bestOrder = layerNodes.map(l => [...l]);
+      }
+      if (bestCross === 0 && iter >= 2) break;
+    }
+
+    // Coordinate assignment along primary axis (layer) and secondary axis (within layer)
+    const getSpan = id => {
+      if (id.startsWith('__dummy_')) return 24;
+      const sz = getNodeSize(nodeMap.get(id));
+      return horizontal ? sz.h : sz.w;
+    };
+    const gapInLayer = horizontal ? 46 : 62;
+    const gapBetweenLayers = horizontal ? 188 : 126;
+
+    const secCoord = new Map();
+    // Initial centered placement per layer
+    for (let r = 0; r < bestOrder.length; r++) {
+      const layer = bestOrder[r];
+      const spans = layer.map(getSpan);
+      const total = spans.reduce((a, b) => a + b, 0) + Math.max(0, layer.length - 1) * gapInLayer;
+      let cursor = -total / 2;
+      layer.forEach((id, i) => {
+        secCoord.set(id, cursor + spans[i] / 2);
+        cursor += spans[i] + gapInLayer;
+      });
+    }
+
+    // Iterative barycenter alignment while enforcing strict non-overlap in each layer
+    const resolveLayerOverlap = layer => {
+      if (layer.length <= 1) return;
+      // Forward pass
+      for (let i = 1; i < layer.length; i++) {
+        const minDist = (getSpan(layer[i - 1]) + getSpan(layer[i])) / 2 + gapInLayer;
+        if (secCoord.get(layer[i]) < secCoord.get(layer[i - 1]) + minDist) {
+          secCoord.set(layer[i], secCoord.get(layer[i - 1]) + minDist);
+        }
+      }
+      // Re-center layer smoothly around its mean shift
+      const first = secCoord.get(layer[0]) - getSpan(layer[0]) / 2;
+      const last = secCoord.get(layer[layer.length - 1]) + getSpan(layer[layer.length - 1]) / 2;
+      const mid = (first + last) / 2;
+      if (layer.length === bestOrder.reduce((m, l) => Math.max(m, l.length), 0)) {
+        layer.forEach(id => secCoord.set(id, secCoord.get(id) - mid));
+      }
+    };
+
+    for (let pass = 0; pass < 10; pass++) {
+      const down = pass % 2 === 0;
+      const start = down ? 1 : bestOrder.length - 2;
+      const end = down ? bestOrder.length : -1;
+      const step = down ? 1 : -1;
+      for (let r = start; r !== end; r += step) {
+        const layer = bestOrder[r];
+        for (const id of layer) {
+          const nbrs = [...(adjUp.get(id) || []), ...(adjDown.get(id) || [])].filter(x => secCoord.has(x));
+          if (nbrs.length) {
+            const target = nbrs.reduce((s, x) => s + secCoord.get(x), 0) / nbrs.length;
+            secCoord.set(id, secCoord.get(id) * 0.35 + target * 0.65);
+          }
+        }
+        resolveLayerOverlap(layer);
+      }
+    }
+
+    // Compute final real-node coordinates
+    const positions = new Map();
+    const totalPrimary = (bestOrder.length - 1) * gapBetweenLayers;
+    for (let r = 0; r < bestOrder.length; r++) {
+      const pri = r * gapBetweenLayers - totalPrimary / 2;
+      for (const id of bestOrder[r]) {
+        if (id.startsWith('__dummy_')) continue;
+        const sec = secCoord.get(id);
+        positions.set(id, horizontal ? { x: pri, y: sec } : { x: sec, y: pri });
+      }
+    }
+    return positions;
+  }
+
+  // --- Layout 3: Radial Hub Layout ---
+  function layoutRadialComponent(nodes, edges) {
+    if (nodes.length === 1) return new Map([[nodes[0].id, { x: 0, y: 0 }]]);
+    const adj = new Map(nodes.map(n => [n.id, new Set()]));
+    const inDeg = new Map(nodes.map(n => [n.id, 0]));
+    const outDeg = new Map(nodes.map(n => [n.id, 0]));
+    for (const e of edges) {
+      if (e.source === e.target) continue;
+      adj.get(e.source).add(e.target);
+      adj.get(e.target).add(e.source);
+      if (e.targetEnd !== 'none') { outDeg.set(e.source, outDeg.get(e.source) + 1); inDeg.set(e.target, inDeg.get(e.target) + 1); }
+    }
+
+    // Choose center hub (highest degree, tie-break by TF/protein/hormone centrality)
+    let hub = nodes[0];
+    let bestScore = -1;
+    for (const n of nodes) {
+      const deg = adj.get(n.id).size;
+      const score = deg * 10 + (n.type === 'tf' || n.type === 'hormone' ? 1.5 : 0);
+      if (score > bestScore) { bestScore = score; hub = n; }
+    }
+
+    // BFS rings from hub
+    const dist = new Map([[hub.id, 0]]);
+    const parent = new Map();
+    const queue = [hub.id];
+    while (queue.length) {
+      const u = queue.shift();
+      for (const v of adj.get(u)) {
+        if (!dist.has(v)) {
+          dist.set(v, dist.get(u) + 1);
+          parent.set(v, u);
+          queue.push(v);
+        }
+      }
+    }
+    const maxRing = Math.max(0, ...dist.values());
+    const rings = Array.from({ length: maxRing + 1 }, () => []);
+    for (const n of nodes) rings[dist.get(n.id) ?? maxRing].push(n);
+
+    // Order Ring 1: upstream regulators at top (-PI/2), downstream targets fanning around bottom/sides
+    const isUpstreamOfHub = id => edges.some(e => e.source === id && e.target === hub.id && e.targetEnd !== 'none' && e.sourceEnd === 'none');
+    const isDownstreamOfHub = id => edges.some(e => e.source === hub.id && e.target === id && e.targetEnd !== 'none' && e.sourceEnd === 'none');
+
+    const positions = new Map([[hub.id, { x: 0, y: 0 }]]);
+    const angles = new Map([[hub.id, 0]]);
+
+    if (rings[1] && rings[1].length) {
+      const r1 = rings[1];
+      const up = r1.filter(n => isUpstreamOfHub(n.id));
+      const down = r1.filter(n => isDownstreamOfHub(n.id) && !isUpstreamOfHub(n.id));
+      const other = r1.filter(n => !isUpstreamOfHub(n.id) && !isDownstreamOfHub(n.id));
+      const ordered = [...up, ...other, ...down];
+
+      const rx = Math.max(195, ordered.length * 32);
+      const ry = Math.max(145, ordered.length * 24);
+      // Place upstream centered near top (-PI/2)
+      const nCount = ordered.length;
+      const startAngle = -Math.PI / 2 - ((up.length - 1) * (Math.PI * 2 / nCount)) / 2;
+      ordered.forEach((n, i) => {
+        const a = startAngle + (i * Math.PI * 2) / nCount;
+        angles.set(n.id, a);
+        positions.set(n.id, { x: Math.cos(a) * rx, y: Math.sin(a) * ry });
+      });
+    }
+
+    // Outer rings aligned with parent angles
+    for (let r = 2; r < rings.length; r++) {
+      const ring = rings[r];
+      ring.sort((a, b) => (angles.get(parent.get(a.id)) ?? 0) - (angles.get(parent.get(b.id)) ?? 0));
+      const rx = 195 + (r - 1) * 165;
+      const ry = 145 + (r - 1) * 125;
+      // Assign angles near parent while avoiding angular collisions
+      const desired = ring.map(n => ({ n, a: angles.get(parent.get(n.id)) ?? 0 }));
+      const minStep = Math.max(0.32, (Math.PI * 2) / Math.max(ring.length * 1.4, 8));
+      for (let i = 1; i < desired.length; i++) {
+        if (desired[i].a - desired[i - 1].a < minStep) {
+          desired[i].a = desired[i - 1].a + minStep;
+        }
+      }
+      desired.forEach(({ n, a }) => {
+        angles.set(n.id, a);
+        positions.set(n.id, { x: Math.cos(a) * rx, y: Math.sin(a) * ry });
+      });
+    }
+    return resolveBoxCollisions(nodes, positions, 26);
+  }
+
+  // --- Layout 4: Circular Feedback Ring Layout ---
+  function layoutCircularComponent(nodes, edges) {
+    const n = nodes.length;
+    if (n === 1) return new Map([[nodes[0].id, { x: 0, y: 0 }]]);
+    const adj = new Map(nodes.map(x => [x.id, new Set()]));
+    for (const e of edges) {
+      if (e.source !== e.target) { adj.get(e.source).add(e.target); adj.get(e.target).add(e.source); }
+    }
+
+    // Greedy Hamiltonian-like chain ordering so connected nodes sit adjacent on ring
+    const sortedInit = [...nodes].sort((a, b) => (NODE_TYPES[a.type]?.tier ?? 3) - (NODE_TYPES[b.type]?.tier ?? 3));
+    const ordered = [sortedInit[0]];
+    const used = new Set([sortedInit[0].id]);
+    while (ordered.length < n) {
+      const last = ordered[ordered.length - 1];
+      let next = sortedInit.find(cand => !used.has(cand.id) && adj.get(last.id).has(cand.id));
+      if (!next) next = sortedInit.find(cand => !used.has(cand.id));
+      ordered.push(next);
+      used.add(next.id);
+    }
+
+    // 2-opt swap to minimize chord crossing / perimeter edge length
+    const scoreOrder = arr => {
+      const pos = new Map(arr.map((x, i) => [x.id, i]));
+      let total = 0;
+      for (const e of edges) {
+        if (e.source === e.target) continue;
+        const d = Math.abs(pos.get(e.source) - pos.get(e.target));
+        const arc = Math.min(d, n - d);
+        total += arc * arc;
+      }
+      return total;
+    };
+    let bestScore = scoreOrder(ordered);
+    for (let iter = 0; iter < 40; iter++) {
+      let improved = false;
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) {
+          [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+          const sc = scoreOrder(ordered);
+          if (sc < bestScore) { bestScore = sc; improved = true; }
+          else [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+        }
+      }
+      if (!improved) break;
+    }
+
+    const rx = Math.max(155, n * 38);
+    const ry = Math.max(120, n * 27);
+    const positions = new Map();
+    ordered.forEach((node, i) => {
+      const angle = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+      positions.set(node.id, { x: Math.cos(angle) * rx, y: Math.sin(angle) * ry });
+    });
+    return resolveBoxCollisions(nodes, positions, 28);
+  }
+
+  // --- Layout 5: Force-Directed Stress Layout with Biological Gravity ---
+  function layoutForceComponent(nodes, edges) {
+    const n = nodes.length;
+    if (n === 1) return new Map([[nodes[0].id, { x: 0, y: 0 }]]);
+
+    // Deterministic seeded initial placement guided by hierarchy ranks (compact botanical proportions)
+    const { rank, depth } = computeRanks(nodes, edges);
+    const pos = new Map();
+    const k = Math.max(122, Math.min(158, 112 + Math.sqrt(n) * 9));
+
+    nodes.forEach((node, idx) => {
+      const r = rank.get(node.id) || 0;
+      const angle = (idx * 2.399963) % (Math.PI * 2);
+      const spread = 55 + Math.sqrt(idx + 1) * 42;
+      const tierY = ((r / Math.max(1, depth - 1)) - 0.5) * Math.max(180, depth * 64);
+      pos.set(node.id, { x: Math.cos(angle) * spread * 1.25, y: tierY + Math.sin(angle) * 28 });
+    });
+
+    const iterations = 260;
+    for (let iter = 0; iter < iterations; iter++) {
+      const temp = (1 - iter / iterations) * 22 + 0.8;
+      const disp = new Map(nodes.map(nd => [nd.id, { x: 0, y: 0 }]));
+
+      // Pairwise repulsion (balanced so connected clusters stay cohesive and readable)
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) {
+          const u = nodes[i], v = nodes[j];
+          const pu = pos.get(u.id), pv = pos.get(v.id);
+          let dx = pu.x - pv.x, dy = pu.y - pv.y;
+          const dist = Math.hypot(dx, dy) || 0.5;
+          const szU = getNodeSize(u), szV = getNodeSize(v);
+          const minSep = (szU.w + szV.w) * 0.48 + 34;
+          const rep = (k * k * 0.50) / dist + (dist < minSep ? (minSep - dist) * 5.0 : 0);
+          const fx = (dx / dist) * rep, fy = (dy / dist) * rep;
+          disp.get(u.id).x += fx; disp.get(u.id).y += fy;
+          disp.get(v.id).x -= fx; disp.get(v.id).y -= fy;
+        }
+      }
+
+      // Spring attraction along edges (keeps edge spans tight & visually scannable)
+      for (const e of edges) {
+        if (e.source === e.target) continue;
+        const pu = pos.get(e.source), pv = pos.get(e.target);
+        if (!pu || !pv) continue;
+        const dx = pv.x - pu.x, dy = pv.y - pu.y;
+        const dist = Math.hypot(dx, dy) || 0.5;
+        const ideal = k * 0.88;
+        const force = ((dist - ideal) * 0.72) + (dist > ideal * 1.6 ? (dist - ideal * 1.6) * 0.9 : 0);
+        const fx = (dx / dist) * force, fy = (dy / dist) * force;
+        disp.get(e.source).x += fx; disp.get(e.source).y += fy;
+        disp.get(e.target).x -= fx; disp.get(e.target).y -= fy;
+      }
+
+      // Gentle biological flow gravity + compact centering
+      for (const nd of nodes) {
+        const p = pos.get(nd.id);
+        const d = disp.get(nd.id);
+        const r = rank.get(nd.id) || 0;
+        const targetY = ((r / Math.max(1, depth - 1)) - 0.5) * Math.max(180, depth * 58);
+        d.y += (targetY - p.y) * 0.16;
+        d.x += -p.x * 0.11;
+      }
+
+      for (const nd of nodes) {
+        const p = pos.get(nd.id), d = disp.get(nd.id);
+        const len = Math.hypot(d.x, d.y) || 1;
+        const step = Math.min(len, temp);
+        p.x += (d.x / len) * step;
+        p.y += (d.y / len) * step;
+      }
+    }
+
+    return resolveBoxCollisions(nodes, pos, 32);
+  }
+
+  // Guaranteed bounding-box overlap removal
+  function resolveBoxCollisions(nodes, positions, pad = 28) {
+    const pos = new Map([...positions.entries()].map(([id, p]) => [id, { x: p.x, y: p.y }]));
+    const sizes = new Map(nodes.map(n => [n.id, getNodeSize(n)]));
+    for (let iter = 0; iter < 40; iter++) {
+      let moved = false;
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const a = nodes[i].id, b = nodes[j].id;
+          const pa = pos.get(a), pb = pos.get(b);
+          const sa = sizes.get(a), sb = sizes.get(b);
+          const dx = pb.x - pa.x, dy = pb.y - pa.y;
+          const ox = (sa.w + sb.w) / 2 + pad - Math.abs(dx);
+          const oy = (sa.h + sb.h) / 2 + pad - Math.abs(dy);
+          if (ox > 0 && oy > 0) {
+            moved = true;
+            if (ox < oy) {
+              const push = (ox / 2 + 1) * (dx >= 0 ? 1 : -1);
+              pa.x -= push; pb.x += push;
+            } else {
+              const push = (oy / 2 + 1) * (dy >= 0 ? 1 : -1);
+              pa.y -= push; pb.y += push;
+            }
+          }
+        }
+      }
+      if (!moved) break;
+    }
+    return pos;
+  }
+
+  // Master Layout Runner with Multi-Component Packing
+  function computeGraphLayout(graph, overrideMode = null) {
+    const analysis = analyzeTopology(graph.nodes, graph.edges);
+    const activeMode = (overrideMode || graph.layoutMode) === 'auto'
+      ? analysis.recommended
+      : (overrideMode || graph.layoutMode);
+
+    if (graph.nodes.length === 0) {
+      return { positions: new Map(), activeMode, analysis };
+    }
+
+    const comps = findConnectedComponents(graph.nodes, graph.edges);
+    const compLayouts = comps.map(comp => {
+      let pos;
+      if (comp.nodes.length === 1) {
+        pos = new Map([[comp.nodes[0].id, { x: 0, y: 0 }]]);
+      } else if (activeMode === 'hierarchical_tb') {
+        pos = layoutHierarchicalComponent(comp.nodes, comp.edges, false);
+      } else if (activeMode === 'hierarchical_lr') {
+        pos = layoutHierarchicalComponent(comp.nodes, comp.edges, true);
+      } else if (activeMode === 'radial') {
+        pos = layoutRadialComponent(comp.nodes, comp.edges);
+      } else if (activeMode === 'circular') {
+        pos = layoutCircularComponent(comp.nodes, comp.edges);
+      } else {
+        pos = layoutForceComponent(comp.nodes, comp.edges);
+      }
+
+      // Compute tight bounding box
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const n of comp.nodes) {
+        const p = pos.get(n.id);
+        const sz = getNodeSize(n);
+        minX = Math.min(minX, p.x - sz.w / 2);
+        maxX = Math.max(maxX, p.x + sz.w / 2);
+        minY = Math.min(minY, p.y - sz.h / 2);
+        maxY = Math.max(maxY, p.y + sz.h / 2);
+      }
+      return { comp, pos, minX, minY, width: maxX - minX, height: maxY - minY };
+    });
+
+    // Shelf-pack multiple components cleanly
+    const positions = new Map();
+    const gap = 88;
+    const maxRowWidth = Math.max(900, compLayouts[0].width * 1.45);
+    let curX = 0, curY = 0, rowHeight = 0;
+
+    for (const cl of compLayouts) {
+      if (curX > 0 && curX + cl.width > maxRowWidth) {
+        curX = 0; curY += rowHeight + gap; rowHeight = 0;
+      }
+      const dx = curX - cl.minX;
+      const dy = curY - cl.minY;
+      for (const [id, p] of cl.pos) {
+        positions.set(id, { x: Math.round(p.x + dx), y: Math.round(p.y + dy) });
+      }
+      curX += cl.width + gap;
+      rowHeight = Math.max(rowHeight, cl.height);
+    }
+
+    // Center whole graph around (0, 0)
+    let gx0 = Infinity, gy0 = Infinity, gx1 = -Infinity, gy1 = -Infinity;
+    for (const [id, p] of positions) {
+      gx0 = Math.min(gx0, p.x); gx1 = Math.max(gx1, p.x);
+      gy0 = Math.min(gy0, p.y); gy1 = Math.max(gy1, p.y);
+    }
+    const cx = (gx0 + gx1) / 2, cy = (gy0 + gy1) / 2;
+    for (const [id, p] of positions) {
+      p.x = Math.round(p.x - cx);
+      p.y = Math.round(p.y - cy);
+    }
+
+    return { positions, activeMode, analysis };
+  }
+
+  /* =========================================================================
+   * 5. BUILT-IN PLANT BIOLOGY LITERATURE PRESETS
+   * ========================================================================= */
+  const PRESETS = {
+    flowering: {
+      title: '拟南芥光周期与春化开花调控',
+      dsl: `长日照[环境] -> GI[蛋白] -> CO[TF] -> FT[基因] -> 开花[表型]
+春化低温[环境] -.| FLC[基因] : 表观沉默 H3K27me3
+FLC[基因] -| FT[基因] : 直接结合内含子
+FLC[基因] -| SOC1[TF]
+FT[基因] -> SOC1[TF] -> 开花[表型]
+DELLA[蛋白] -| CO[TF] : 蛋白互作抑制活性
+SVP[TF] -?- FLC[基因] : 复合体协同待验证`
+    },
+    abi5_hub: {
+      title: 'ABA 核心转录因子 ABI5 抗旱枢纽',
+      dsl: `ABA[激素] -.> SnRK2[蛋白] -> ABI5[TF] : 磷酸化激活
+AFP1[蛋白] -| ABI5[TF] : 泛素化降解
+ABI5[TF] -> RD29A[基因]
+ABI5[TF] -> RD29B[基因]
+ABI5[TF] -> EM1[基因]
+ABI5[TF] -> EM6[基因]
+ABI5[TF] -> RAB18[基因]
+ABI5[TF] -> LEA4-5[基因]
+ABI5[TF] -| 种子萌发[表型]`
+    },
+    clock: {
+      title: '植物生物钟核心振荡器 (反馈回路)',
+      dsl: `CCA1/LHY[TF] |-| TOC1[TF] : 经典互抑开关
+CCA1/LHY[TF] -> PRR9[蛋白]
+PRR9[蛋白] -| CCA1/LHY[TF]
+PRR7[蛋白] -| CCA1/LHY[TF]
+TOC1[TF] -| PRR9[蛋白]
+EC[蛋白] -| PRR9[蛋白] : 晚间复合体
+EC[蛋白] -| TOC1[TF]
+CCA1/LHY[TF] -| EC[蛋白]
+PRR5[蛋白] -| CCA1/LHY[TF]`
+    },
+    aba_chain: {
+      title: 'ABA 经典信号转导与气孔关闭级联',
+      dsl: `干旱胁迫[环境] -> ABA[激素] -> PYR/PYL[蛋白] -| PP2C[蛋白] -| SnRK2[蛋白] -> SLAC1[蛋白] -> 气孔关闭[表型]`
+    },
+    crosstalk: {
+      title: '茎尖分生组织与多激素交叉调控网',
+      dsl: `WUS[TF] |-> CLV3[蛋白] : WUS激活CLV3，CLV3经受体抑制WUS
+CLV3[蛋白] -> CLV1[蛋白] -| WUS[TF]
+CK[激素] -> ARR1[TF] -> WUS[TF]
+WUS[TF] -| ARR7[蛋白] -| CK[激素]
+Auxin[激素] -> MP/ARF5[TF] -| ARR7[蛋白]
+MP/ARF5[TF] -> PIN1[蛋白] <-> Auxin[激素] : 极性运输正反馈
+GA[激素] -| DELLA[蛋白] -| STM[TF]
+STM[TF] -> IPT7[基因] -> CK[激素]
+STM[TF] -| GA[激素]
+JA[激素] -.?-> DELLA[蛋白] : 胁迫交叉待明晰
+WUS[TF] -> 干细胞维持[表型]`
+    }
+  };
+
+  /* =========================================================================
+   * 6. APPLICATION STATE & HISTORY
+   * ========================================================================= */
+  const STORAGE_KEY = 'plantpath_studio_v1';
+  let uidCounter = 1;
+  const uid = (p = 'id') => `${p}_${Date.now().toString(36)}_${(uidCounter++).toString(36)}`;
+
+  let state = {
+    pathways: [],
+    activeId: null,
+    theme: 'light',
+    monochrome: false,
+    showGrid: true,
+    showEdgeLabels: true,
+    connectMode: false,
+  };
+
+  let ui = {
+    selectedType: null, // 'node' | 'edge' | null
+    selectedId: null,
+    activeLayout: 'hierarchical_tb',
+    lastAnalysis: null,
+    view: { x: 0, y: 0, scale: 1 },
+    animFrame: null,
+  };
+
+  let historyStack = [];
+  let historyPtr = -1;
+
+  function activeGraph() {
+    return state.pathways.find(p => p.id === state.activeId) || state.pathways[0];
+  }
+
+  function buildGraphFromDsl(title, dslText) {
+    const graph = {
+      id: uid('pw'),
+      title,
+      layoutMode: 'auto',
+      nodes: [],
+      edges: []
+    };
+    applyDslToGraph(graph, dslText, true);
+    const { positions, activeMode, analysis } = computeGraphLayout(graph);
+    for (const n of graph.nodes) {
+      const p = positions.get(n.id);
+      if (p) { n.x = p.x; n.y = p.y; }
+    }
+    ui.activeLayout = activeMode;
+    ui.lastAnalysis = analysis;
+    return graph;
+  }
+
+  function findOrCreateNode(graph, label, explicitType = null, note = '') {
+    let existing = graph.nodes.find(n => n.label.toLowerCase() === label.toLowerCase());
+    if (existing) {
+      if (explicitType) {
+        existing.type = explicitType;
+        existing.italic = NODE_TYPES[explicitType].italic;
+      }
+      if (note && !existing.note) existing.note = note;
+      return existing;
+    }
+    const type = explicitType || guessNodeType(label);
+    const node = {
+      id: uid('n'),
+      label,
+      type,
+      italic: NODE_TYPES[type].italic,
+      note,
+      x: 0,
+      y: 0,
+      pinned: false
+    };
+    graph.nodes.push(node);
+    return node;
+  }
+
+  function applyDslToGraph(graph, dslText, replace = false) {
+    const oldPos = new Map(graph.nodes.map(n => [n.label.toLowerCase(), { x: n.x, y: n.y, pinned: n.pinned, note: n.note, italic: n.italic }]));
+    if (replace) { graph.nodes = []; graph.edges = []; }
+    const lines = dslText.split(/\r?\n/);
+    let addedNodes = 0, addedEdges = 0;
+
+    for (const raw of lines) {
+      const parsed = parseDslLine(raw);
+      if (!parsed) continue;
+      for (const pn of parsed.nodes) {
+        const before = graph.nodes.length;
+        const n = findOrCreateNode(graph, pn.label, pn.explicitType, pn.note || '');
+        if (graph.nodes.length > before) {
+          addedNodes++;
+          const prev = oldPos.get(pn.label.toLowerCase());
+          if (prev) { n.x = prev.x; n.y = prev.y; n.pinned = prev.pinned; if (!n.note) n.note = prev.note; }
+        }
+      }
+      for (const pe of parsed.edges) {
+        const u = findOrCreateNode(graph, pe.sourceLabel);
+        const v = findOrCreateNode(graph, pe.targetLabel);
+        // Check exact duplicate
+        const dup = graph.edges.find(e =>
+          e.source === u.id && e.target === v.id &&
+          e.sourceEnd === pe.sourceEnd && e.targetEnd === pe.targetEnd &&
+          e.style === pe.style && e.unknown === pe.unknown
+        );
+        if (dup) {
+          if (pe.label) dup.label = pe.label;
+        } else {
+          graph.edges.push({
+            id: uid('e'),
+            source: u.id,
+            target: v.id,
+            sourceEnd: pe.sourceEnd,
+            targetEnd: pe.targetEnd,
+            style: pe.style,
+            unknown: pe.unknown,
+            label: pe.label || '',
+            note: ''
+          });
+          addedEdges++;
+        }
+      }
+    }
+    return { addedNodes, addedEdges };
+  }
+
+  function pushHistory() {
+    const snap = JSON.stringify(activeGraph());
+    historyStack = historyStack.slice(0, historyPtr + 1);
+    historyStack.push(snap);
+    if (historyStack.length > 50) historyStack.shift();
+    historyPtr = historyStack.length - 1;
+    updateUndoButtons();
+    saveStorage();
+  }
+
+  function updateUndoButtons() {
+    document.getElementById('btnUndo').disabled = historyPtr <= 0;
+    document.getElementById('btnRedo').disabled = historyPtr >= historyStack.length - 1;
+  }
+
+  function saveStorage() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function loadStorage() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.pathways) && parsed.pathways.length) {
+          state = { ...state, ...parsed };
+          return;
+        }
+      }
+    } catch (e) {}
+    const demo = buildGraphFromDsl(PRESETS.flowering.title, PRESETS.flowering.dsl);
+    state.pathways = [demo];
+    state.activeId = demo.id;
+  }
+
+  /* =========================================================================
+   * 7. SMOOTH ANIMATED AUTO-LAYOUT TRIGGER
+   * ========================================================================= */
+  function runAutoLayout({ respectPinned = true, animate = true, fitAfter = true, notifySwitch = true } = {}) {
+    const graph = activeGraph();
+    const prevLayout = ui.activeLayout;
+    const { positions, activeMode, analysis } = computeGraphLayout(graph);
+    ui.activeLayout = activeMode;
+    ui.lastAnalysis = analysis;
+
+    const starts = new Map();
+    const targets = new Map();
+    for (const n of graph.nodes) {
+      starts.set(n.id, { x: n.x || 0, y: n.y || 0 });
+      if (respectPinned && n.pinned) {
+        targets.set(n.id, { x: n.x, y: n.y });
+      } else {
+        const t = positions.get(n.id) || { x: 0, y: 0 };
+        targets.set(n.id, t);
+      }
+    }
+
+    if (notifySwitch && graph.layoutMode === 'auto' && prevLayout !== activeMode && graph.nodes.length >= 3) {
+      showToast(`✨ 已自动切换为「${LAYOUT_META[activeMode].name}」：${analysis.reason}`);
+    }
+
+    updateLayoutUI();
+
+    if (!animate || graph.nodes.length === 0) {
+      for (const n of graph.nodes) {
+        const t = targets.get(n.id);
+        n.x = t.x; n.y = t.y;
+      }
+      renderSVG();
+      if (fitAfter) fitToView();
+      return;
+    }
+
+    if (ui.animFrame) cancelAnimationFrame(ui.animFrame);
+    const dur = 420;
+    const t0 = performance.now();
+    const step = now => {
+      const p = Math.min(1, (now - t0) / dur);
+      const ease = 1 - Math.pow(1 - p, 3);
+      for (const n of graph.nodes) {
+        const s = starts.get(n.id), t = targets.get(n.id);
+        n.x = s.x + (t.x - s.x) * ease;
+        n.y = s.y + (t.y - s.y) * ease;
+      }
+      renderSVG();
+      if (p < 1) {
+        ui.animFrame = requestAnimationFrame(step);
+      } else {
+        ui.animFrame = null;
+        for (const n of graph.nodes) {
+          const t = targets.get(n.id);
+          n.x = t.x; n.y = t.y;
+        }
+        renderSVG();
+        if (fitAfter) fitToView(true);
+      }
+    };
+    ui.animFrame = requestAnimationFrame(step);
+  }
+
+  /* =========================================================================
+   * 8. PUBLICATION-GRADE SVG RENDERER
+   * ========================================================================= */
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs = {}, text = null) => {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    if (text !== null) node.textContent = text;
+    return node;
+  };
+
+  function getEdgeColors(e) {
+    const dark = state.theme === 'dark';
+    if (state.monochrome) {
+      const ink = dark ? '#dce6df' : '#222b25';
+      return { shaft: ink, srcHead: ink, tgtHead: ink, badge: ink };
+    }
+    const cPro = dark ? '#40c080' : '#1e7a4c';
+    const cInh = dark ? '#ef635d' : '#c83e3b';
+    const cMix = dark ? '#9a8fe0' : '#5c5488';
+    const cUnk = dark ? '#f0b44c' : '#b7791f';
+    const cLine = dark ? '#93a69c' : '#65756d';
+
+    const ends = [e.sourceEnd, e.targetEnd].filter(x => x !== 'none');
+    if (ends.length === 0) {
+      return { shaft: cLine, srcHead: cLine, tgtHead: cLine, badge: cUnk };
+    }
+    const hasArrow = ends.includes('arrow');
+    const hasBar = ends.includes('bar');
+    if (hasArrow && hasBar) {
+      return {
+        shaft: cMix,
+        srcHead: e.sourceEnd === 'arrow' ? cPro : cInh,
+        tgtHead: e.targetEnd === 'arrow' ? cPro : cInh,
+        badge: cUnk
+      };
+    }
+    const main = hasBar ? cInh : cPro;
+    return { shaft: main, srcHead: main, tgtHead: main, badge: e.unknown ? cUnk : main };
+  }
+
+  function buildNodeShapeSVG(node, dark, mono) {
+    const { w, h } = getNodeSize(node);
+    const a = w / 2, b = h / 2;
+    const spec = NODE_TYPES[node.type] || NODE_TYPES.gene;
+    const fill = mono ? (dark ? '#1e2722' : '#ffffff') : (dark ? spec.darkFill : spec.fill);
+    const stroke = mono ? (dark ? '#cfd9d2' : '#263029') : (dark ? spec.darkStroke : spec.stroke);
+    const sw = 1.8;
+
+    const g = el('g');
+    if (spec.shape === 'ellipse') {
+      g.appendChild(el('ellipse', { class: 'node-shape', cx: 0, cy: 0, rx: a, ry: b, fill, stroke, 'stroke-width': sw }));
+    } else if (spec.shape === 'diamond') {
+      const pts = `0,${-b} ${a},0 0,${b} ${-a},0`;
+      g.appendChild(el('polygon', { class: 'node-shape', points: pts, fill, stroke, 'stroke-width': sw, 'stroke-linejoin': 'round' }));
+    } else if (spec.shape === 'hex') {
+      const cut = Math.min(14, a * 0.28);
+      const pts = `${a},0 ${a-cut},${b} ${-a+cut},${b} ${-a},0 ${-a+cut},${-b} ${a-cut},${-b}`;
+      g.appendChild(el('polygon', { class: 'node-shape', points: pts, fill, stroke, 'stroke-width': sw, 'stroke-linejoin': 'round' }));
+    } else if (spec.shape === 'cutrect') {
+      const c = 10;
+      const pts = `${-a+c},${-b} ${a-c},${-b} ${a},${-b+c} ${a},${b-c} ${a-c},${b} ${-a+c},${b} ${-a},${b-c} ${-a},${-b+c}`;
+      g.appendChild(el('polygon', { class: 'node-shape', points: pts, fill, stroke, 'stroke-width': sw, 'stroke-linejoin': 'round' }));
+    } else if (spec.shape === 'pill') {
+      g.appendChild(el('rect', { class: 'node-shape', x: -a, y: -b, width: w, height: h, rx: b, ry: b, fill, stroke, 'stroke-width': sw }));
+    } else if (spec.shape === 'double') {
+      g.appendChild(el('rect', { class: 'node-shape', x: -a, y: -b, width: w, height: h, rx: 10, ry: 10, fill, stroke, 'stroke-width': sw }));
+      g.appendChild(el('rect', { x: -a + 4, y: -b + 4, width: w - 8, height: h - 8, rx: 7, ry: 7, fill: 'none', stroke, 'stroke-width': 0.9, opacity: 0.6 }));
+    } else if (spec.shape === 'tag') {
+      g.appendChild(el('rect', { class: 'node-shape', x: -a, y: -b, width: w, height: h, rx: 8, ry: 8, fill, stroke, 'stroke-width': sw, 'stroke-dasharray': '6 2' }));
+    } else {
+      g.appendChild(el('rect', { class: 'node-shape', x: -a, y: -b, width: w, height: h, rx: 8, ry: 8, fill, stroke, 'stroke-width': sw }));
+    }
+    return { g, textColor: mono ? (dark ? '#edf3ef' : '#1b241e') : (dark ? spec.darkText : spec.text), stroke };
+  }
+
+  function drawEndCap(group, x, y, ux, uy, type, color) {
+    if (type === 'none') return;
+    const deg = Math.atan2(uy, ux) * 180 / Math.PI;
+    if (type === 'arrow') {
+      // Sleek concave scientific arrow tip at (0,0), pointing +x
+      const path = el('path', {
+        d: 'M 0 0 L -11.5 -5.2 L -8.8 0 L -11.5 5.2 Z',
+        fill: color,
+        transform: `translate(${x.toFixed(2)},${y.toFixed(2)}) rotate(${deg.toFixed(2)})`
+      });
+      group.appendChild(path);
+    } else if (type === 'bar') {
+      // Perpendicular inhibition T-bar at (0,0)
+      const line = el('line', {
+        x1: 0, y1: -8.5, x2: 0, y2: 8.5,
+        stroke: color, 'stroke-width': 2.8, 'stroke-linecap': 'round',
+        transform: `translate(${x.toFixed(2)},${y.toFixed(2)}) rotate(${deg.toFixed(2)})`
+      });
+      group.appendChild(line);
+    }
+  }
+
+  function segmentHitsNode(ax, ay, bx, by, node) {
+    const { w, h } = getNodeSize(node);
+    const vx = bx - ax, vy = by - ay;
+    const lenSq = vx * vx + vy * vy;
+    if (lenSq < 1) return false;
+    const t = Math.max(0.08, Math.min(0.92, ((node.x - ax) * vx + (node.y - ay) * vy) / lenSq));
+    const px = ax + t * vx, py = ay + t * vy;
+    return Math.abs(px - node.x) < w * 0.56 + 10 && Math.abs(py - node.y) < h * 0.56 + 10;
+  }
+
+  function computeEdgeGeometry(edge, nodeMap, allNodes, parallelIndex, parallelCount) {
+    const u = nodeMap.get(edge.source);
+    const v = nodeMap.get(edge.target);
+    if (!u || !v) return null;
+
+    // Self-loop autoregulation (e.g., ABI5 -> ABI5)
+    if (u.id === v.id) {
+      const { w, h } = getNodeSize(u);
+      const offset = parallelIndex * 18;
+      const sx = u.x + w * 0.22, sy = u.y - h / 2 - 4;
+      const ex = u.x - w * 0.22, ey = u.y - h / 2 - 4;
+      const c1x = u.x + w * 0.65 + offset, c1y = u.y - h / 2 - 58 - offset;
+      const c2x = u.x - w * 0.65 - offset, c2y = u.y - h / 2 - 58 - offset;
+      // Tangent at end (ex, ey) is from c2 -> e
+      const tEndLen = Math.hypot(ex - c2x, ey - c2y) || 1;
+      const tEndX = (ex - c2x) / tEndLen, tEndY = (ey - c2y) / tEndLen;
+      const tSrcLen = Math.hypot(sx - c1x, sy - c1y) || 1;
+      const tSrcX = (sx - c1x) / tSrcLen, tSrcY = (sy - c1y) / tSrcLen;
+
+      const sPull = edge.sourceEnd === 'arrow' ? 8.5 : 0;
+      const ePull = edge.targetEnd === 'arrow' ? 8.5 : 0;
+      const lsx = sx - tSrcX * sPull, lsy = sy - tSrcY * sPull;
+      const lex = ex - tEndX * ePull, ley = ey - tEndY * ePull;
+      const midX = 0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * ex;
+      const midY = 0.125 * sy + 0.375 * c1y + 0.375 * c2y + 0.125 * ey;
+      return {
+        d: `M ${lsx.toFixed(2)} ${lsy.toFixed(2)} C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${lex.toFixed(2)} ${ley.toFixed(2)}`,
+        srcPt: { x: sx, y: sy, ux: tSrcX, uy: tSrcY },
+        tgtPt: { x: ex, y: ey, ux: tEndX, uy: tEndY },
+        mid: { x: midX, y: midY }
+      };
+    }
+
+    const dx = v.x - u.x, dy = v.y - u.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const nx = -dy / dist, ny = dx / dist; // unit normal
+    let bend = 0;
+
+    if (parallelCount > 1) {
+      const slot = parallelIndex - (parallelCount - 1) / 2;
+      const sign = u.id < v.id ? 1 : -1;
+      bend = slot * sign * Math.min(72, Math.max(36, dist * 0.22));
+    } else {
+      // Obstacle avoidance: curve gently if straight segment hits any intermediate node
+      const blockers = allNodes.filter(w => w.id !== u.id && w.id !== v.id && segmentHitsNode(u.x, u.y, v.x, v.y, w));
+      if (blockers.length > 0) {
+        // Choose side with fewer nodes / away from blockers centroid
+        let avgDot = 0;
+        for (const b of blockers) {
+          avgDot += (b.x - (u.x + v.x) / 2) * nx + (b.y - (u.y + v.y) / 2) * ny;
+        }
+        const dir = avgDot >= 0 ? -1 : 1;
+        bend = dir * Math.min(115, Math.max(58, dist * 0.26));
+      }
+    }
+
+    const cx = (u.x + v.x) / 2 + nx * bend;
+    const cy = (u.y + v.y) / 2 + ny * bend;
+
+    // Intersect rays from node centers toward control point C
+    const duX = cx - u.x, duY = cy - u.y;
+    const duLen = Math.hypot(duX, duY) || 1;
+    const dvX = cx - v.x, dvY = cy - v.y;
+    const dvLen = Math.hypot(dvX, dvY) || 1;
+
+    const uGap = edge.sourceEnd === 'bar' ? 5.5 : 3.5;
+    const vGap = edge.targetEnd === 'bar' ? 5.5 : 3.5;
+    const distU = shapeBorderDistance(u, duX, duY) + uGap;
+    const distV = shapeBorderDistance(v, dvX, dvY) + vGap;
+
+    const sx = u.x + (duX / duLen) * distU;
+    const sy = u.y + (duY / duLen) * distU;
+    const ex = v.x + (dvX / dvLen) * distV;
+    const ey = v.y + (dvY / dvLen) * distV;
+
+    // Exact tangents at endpoints of quadratic Bézier (P0=s, C, P1=e)
+    const tEndDx = ex - cx, tEndDy = ey - cy;
+    const tEndLen = Math.hypot(tEndDx, tEndDy) || 1;
+    const tEndX = tEndDx / tEndLen, tEndY = tEndDy / tEndLen;
+
+    const tSrcDx = sx - cx, tSrcDy = sy - cy;
+    const tSrcLen = Math.hypot(tSrcDx, tSrcDy) || 1;
+    const tSrcX = tSrcDx / tSrcLen, tSrcY = tSrcDy / tSrcLen;
+
+    // Shorten stroke cleanly into arrow bases
+    const sPull = edge.sourceEnd === 'arrow' ? 8.5 : 0;
+    const ePull = edge.targetEnd === 'arrow' ? 8.5 : 0;
+    const lsx = sx - tSrcX * sPull, lsy = sy - tSrcY * sPull;
+    const lex = ex - tEndX * ePull, ley = ey - tEndY * ePull;
+
+    const midX = 0.25 * sx + 0.5 * cx + 0.25 * ex;
+    const midY = 0.25 * sy + 0.5 * cy + 0.25 * ey;
+
+    const d = Math.abs(bend) < 0.5
+      ? `M ${lsx.toFixed(2)} ${lsy.toFixed(2)} L ${lex.toFixed(2)} ${ley.toFixed(2)}`
+      : `M ${lsx.toFixed(2)} ${lsy.toFixed(2)} Q ${cx.toFixed(2)} ${cy.toFixed(2)}, ${lex.toFixed(2)} ${ley.toFixed(2)}`;
+
+    const pointAt = t => ({
+      x: (1 - t) * (1 - t) * sx + 2 * (1 - t) * t * cx + t * t * ex,
+      y: (1 - t) * (1 - t) * sy + 2 * (1 - t) * t * cy + t * t * ey
+    });
+
+    return {
+      d,
+      srcPt: { x: sx, y: sy, ux: tSrcX, uy: tSrcY },
+      tgtPt: { x: ex, y: ey, ux: tEndX, uy: tEndY },
+      mid: { x: midX, y: midY },
+      normal: { x: nx, y: ny },
+      pointAt
+    };
+  }
+
+  function findCleanLabelPos(geom, lw, lh, allNodes, placedLabels, hasUnknown) {
+    const baseOffsetY = hasUnknown ? 20 : 0;
+    const candidates = [
+      { x: geom.mid.x, y: geom.mid.y + baseOffsetY },
+    ];
+    if (geom.pointAt && geom.normal) {
+      for (const off of [18, -18, 28, -28]) {
+        candidates.push({ x: geom.mid.x + geom.normal.x * off, y: geom.mid.y + geom.normal.y * off + baseOffsetY });
+      }
+      for (const t of [0.36, 0.64, 0.28, 0.72]) {
+        const pt = geom.pointAt(t);
+        candidates.push({ x: pt.x, y: pt.y });
+        candidates.push({ x: pt.x + geom.normal.x * 16, y: pt.y + geom.normal.y * 16 });
+        candidates.push({ x: pt.x - geom.normal.x * 16, y: pt.y - geom.normal.y * 16 });
+      }
+    }
+    const overlapScore = (cx, cy) => {
+      let score = 0;
+      for (const n of allNodes) {
+        const sz = getNodeSize(n);
+        const ox = (lw + sz.w) / 2 + 6 - Math.abs(cx - n.x);
+        const oy = (lh + sz.h) / 2 + 6 - Math.abs(cy - n.y);
+        if (ox > 0 && oy > 0) score += ox * oy * 10;
+      }
+      for (const pl of placedLabels) {
+        const ox = (lw + pl.w) / 2 + 4 - Math.abs(cx - pl.x);
+        const oy = (lh + pl.h) / 2 + 4 - Math.abs(cy - pl.y);
+        if (ox > 0 && oy > 0) score += ox * oy * 3;
+      }
+      return score;
+    };
+    let best = candidates[0], bestScore = Infinity;
+    for (const c of candidates) {
+      const sc = overlapScore(c.x, c.y);
+      if (sc < bestScore) { bestScore = sc; best = c; if (sc === 0) break; }
+    }
+    placedLabels.push({ x: best.x, y: best.y, w: lw, h: lh });
+    return best;
+  }
+
+  function renderSVG() {
+    hideTooltip();
+    const graph = activeGraph();
+    const edgesLayer = document.getElementById('layer-edges');
+    const nodesLayer = document.getElementById('layer-nodes');
+    edgesLayer.innerHTML = '';
+    nodesLayer.innerHTML = '';
+
+    document.getElementById('emptyGuide').style.display = graph.nodes.length ? 'none' : 'block';
+
+    const nodeMap = new Map(graph.nodes.map(n => [n.id, n]));
+    const dark = state.theme === 'dark';
+    const mono = state.monochrome;
+    const canvasBg = dark ? '#141b17' : '#fafbf8';
+    const placedLabels = [];
+
+    // Group edges between same unordered node pairs for parallel curving
+    const pairGroups = new Map();
+    for (const e of graph.edges) {
+      const key = e.source < e.target ? `${e.source}__${e.target}` : `${e.target}__${e.source}`;
+      if (!pairGroups.has(key)) pairGroups.set(key, []);
+      pairGroups.get(key).push(e);
+    }
+
+    // Render Edges
+    for (const e of graph.edges) {
+      const key = e.source < e.target ? `${e.source}__${e.target}` : `${e.target}__${e.source}`;
+      const grp = pairGroups.get(key);
+      const geom = computeEdgeGeometry(e, nodeMap, graph.nodes, grp.indexOf(e), grp.length);
+      if (!geom) continue;
+
+      const colors = getEdgeColors(e);
+      const g = el('g', {
+        class: 'svg-edge' + (ui.selectedType === 'edge' && ui.selectedId === e.id ? ' selected' : ''),
+        'data-id': e.id
+      });
+
+      g.appendChild(el('path', { class: 'edge-hit', d: geom.d }));
+      const shaftAttrs = {
+        class: 'edge-shaft', d: geom.d, fill: 'none',
+        stroke: colors.shaft, 'stroke-width': 2.2, 'stroke-linecap': 'round'
+      };
+      if (e.style === 'dashed') shaftAttrs['stroke-dasharray'] = '7 5';
+      g.appendChild(el('path', shaftAttrs));
+
+      drawEndCap(g, geom.srcPt.x, geom.srcPt.y, geom.srcPt.ux, geom.srcPt.uy, e.sourceEnd, colors.srcHead);
+      drawEndCap(g, geom.tgtPt.x, geom.tgtPt.y, geom.tgtPt.ux, geom.tgtPt.uy, e.targetEnd, colors.tgtHead);
+
+      // '?' badge for unknown/putative relationships
+      if (e.unknown) {
+        const bg = el('g', { transform: `translate(${geom.mid.x.toFixed(2)},${geom.mid.y.toFixed(2)})` });
+        bg.appendChild(el('circle', { r: 11, fill: canvasBg, stroke: colors.badge, 'stroke-width': 1.7 }));
+        bg.appendChild(el('text', {
+          x: 0, y: 4.3, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800,
+          fill: colors.badge, 'font-family': 'var(--font-sans)'
+        }, '?'));
+        g.appendChild(bg);
+      }
+
+      // Optional short evidence label on edge (collision-aware!)
+      if (state.showEdgeLabels && e.label && e.label.trim()) {
+        const txt = e.label.length > 16 ? e.label.slice(0, 15) + '…' : e.label;
+        const lw = estimateTextWidth(txt) * 0.8 + 12;
+        const lp = findCleanLabelPos(geom, lw, 19, graph.nodes, placedLabels, e.unknown);
+        const lg = el('g', { transform: `translate(${lp.x.toFixed(2)},${lp.y.toFixed(2)})` });
+        lg.appendChild(el('rect', {
+          x: -lw / 2, y: -9.5, width: lw, height: 19, rx: 5,
+          fill: canvasBg, stroke: dark ? '#2d3b33' : '#dce4d8', 'stroke-width': 1, opacity: 0.94
+        }));
+        lg.appendChild(el('text', {
+          x: 0, y: 3.6, 'text-anchor': 'middle', 'font-size': 10.5,
+          fill: dark ? '#b8cabf' : '#4a5d51'
+        }, txt));
+        g.appendChild(lg);
+      }
+
+      g.addEventListener('pointerdown', ev => { ev.stopPropagation(); selectItem('edge', e.id); });
+      g.addEventListener('mouseenter', ev => showEdgeTooltip(ev, e));
+      g.addEventListener('mousemove', moveTooltip);
+      g.addEventListener('mouseleave', hideTooltip);
+      edgesLayer.appendChild(g);
+    }
+
+    // Render Nodes
+    const usedTypes = new Set();
+    for (const n of graph.nodes) {
+      usedTypes.add(n.type);
+      const { w, h } = getNodeSize(n);
+      const g = el('g', {
+        class: 'svg-node' + (ui.selectedType === 'node' && ui.selectedId === n.id ? ' selected' : ''),
+        'data-id': n.id,
+        transform: `translate(${n.x.toFixed(2)},${n.y.toFixed(2)})`
+      });
+
+      const { g: shapeG, textColor, stroke } = buildNodeShapeSVG(n, dark, mono);
+      g.appendChild(shapeG);
+
+      // Node Label
+      const txt = el('text', {
+        x: 0, y: 4.5, 'text-anchor': 'middle', 'font-size': 13.2,
+        'font-weight': 700, 'font-style': n.italic ? 'italic' : 'normal',
+        fill: textColor, 'pointer-events': 'none'
+      }, n.label);
+      g.appendChild(txt);
+
+      // Subtle pin indicator if manually moved
+      if (n.pinned) {
+        g.appendChild(el('circle', {
+          cx: w / 2 - 6, cy: -h / 2 + 6, r: 3.5,
+          fill: stroke, stroke: canvasBg, 'stroke-width': 1.2
+        }));
+      }
+
+      // Subtle note dot if has literature note
+      if (n.note && n.note.trim()) {
+        g.appendChild(el('circle', {
+          cx: -w / 2 + 7, cy: -h / 2 + 7, r: 3.2,
+          fill: dark ? '#f0b44c' : '#d97706', stroke: canvasBg, 'stroke-width': 1
+        }));
+      }
+
+      // Connect port (bottom-right handle for dragging edges!)
+      const port = el('circle', {
+        class: 'connect-port', cx: 0, cy: h / 2 + 1, r: 5.5,
+        fill: 'var(--accent)', stroke: '#fff', 'stroke-width': 1.8
+      });
+      port.addEventListener('pointerdown', ev => {
+        ev.stopPropagation();
+        startEdgeDrag(ev, n);
+      });
+      g.appendChild(port);
+
+      g.addEventListener('pointerdown', ev => onNodePointerDown(ev, n));
+      g.addEventListener('mouseenter', ev => showNodeTooltip(ev, n));
+      g.addEventListener('mousemove', moveTooltip);
+      g.addEventListener('mouseleave', hideTooltip);
+      nodesLayer.appendChild(g);
+    }
+
+    // Update legend node type pills
+    const legendTypes = document.getElementById('legendTypes');
+    legendTypes.innerHTML = '';
+    for (const t of usedTypes) {
+      const spec = NODE_TYPES[t];
+      if (!spec) continue;
+      const pill = document.createElement('span');
+      pill.className = 'legend-type-pill';
+      pill.innerHTML = `<span style="width:8px;height:8px;border-radius:2px;background:${dark ? spec.darkStroke : spec.stroke};display:inline-block;"></span>${spec.name}`;
+      legendTypes.appendChild(pill);
+    }
+    applyViewportTransform();
+  }
+
+  function applyViewportTransform() {
+    document.getElementById('viewport').setAttribute(
+      'transform',
+      `translate(${ui.view.x.toFixed(2)},${ui.view.y.toFixed(2)}) scale(${ui.view.scale.toFixed(4)})`
+    );
+  }
+
+  function fitToView(smooth = false) {
+    const graph = activeGraph();
+    const svg = document.getElementById('pathway-svg');
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    if (graph.nodes.length === 0) {
+      ui.view = { x: rect.width / 2, y: rect.height / 2, scale: 1 };
+      applyViewportTransform();
+      return;
+    }
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of graph.nodes) {
+      const sz = getNodeSize(n);
+      minX = Math.min(minX, n.x - sz.w / 2 - 20);
+      maxX = Math.max(maxX, n.x + sz.w / 2 + 20);
+      minY = Math.min(minY, n.y - sz.h / 2 - 30);
+      maxY = Math.max(maxY, n.y + sz.h / 2 + 20);
+    }
+    const gw = Math.max(120, maxX - minX);
+    const gh = Math.max(100, maxY - minY);
+    const padX = 76, padY = 86;
+    const scale = Math.min(1.22, Math.max(0.28, Math.min((rect.width - padX * 2) / gw, (rect.height - padY * 2) / gh)));
+    const target = {
+      x: rect.width / 2 - ((minX + maxX) / 2) * scale,
+      y: rect.height / 2 - ((minY + maxY) / 2) * scale,
+      scale
+    };
+    if (!smooth) {
+      ui.view = target;
+      applyViewportTransform();
+      return;
+    }
+    const s = { ...ui.view };
+    const t0 = performance.now();
+    const step = now => {
+      const p = Math.min(1, (now - t0) / 240);
+      const e = 1 - Math.pow(1 - p, 3);
+      ui.view.x = s.x + (target.x - s.x) * e;
+      ui.view.y = s.y + (target.y - s.y) * e;
+      ui.view.scale = s.scale + (target.scale - s.scale) * e;
+      applyViewportTransform();
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  /* =========================================================================
+   * 9. INTERACTIVE PAN, ZOOM, NODE DRAG & EDGE DRAWING
+   * ========================================================================= */
+  function clientToWorld(clientX, clientY) {
+    const rect = document.getElementById('pathway-svg').getBoundingClientRect();
+    return {
+      x: (clientX - rect.left - ui.view.x) / ui.view.scale,
+      y: (clientY - rect.top - ui.view.y) / ui.view.scale
+    };
+  }
+
+  let dragState = null;
+
+  function onNodePointerDown(ev, node) {
+    if (ev.button !== 0) return;
+    ev.stopPropagation();
+    if (state.connectMode || ev.shiftKey) {
+      startEdgeDrag(ev, node);
+      return;
+    }
+    const startW = clientToWorld(ev.clientX, ev.clientY);
+    dragState = {
+      kind: 'node', node, startClientX: ev.clientX, startClientY: ev.clientY,
+      offsetX: node.x - startW.x, offsetY: node.y - startW.y, moved: false
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+  }
+
+  function startEdgeDrag(ev, srcNode) {
+    const p = clientToWorld(ev.clientX, ev.clientY);
+    dragState = { kind: 'edge', srcNode, x: p.x, y: p.y };
+    drawDraftEdge(srcNode.x, srcNode.y, p.x, p.y);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+  }
+
+  function drawDraftEdge(x1, y1, x2, y2) {
+    const layer = document.getElementById('layer-draft');
+    layer.innerHTML = '';
+    layer.appendChild(el('line', {
+      x1, y1, x2, y2, stroke: 'var(--accent)', 'stroke-width': 2.2,
+      'stroke-dasharray': '6 4', 'pointer-events': 'none'
+    }));
+    layer.appendChild(el('circle', {
+      cx: x2, cy: y2, r: 5, fill: 'var(--accent)', 'pointer-events': 'none'
+    }));
+  }
+
+  function onStagePointerDown(ev) {
+    if (ev.button !== 0) return;
+    dragState = { kind: 'pan', startX: ev.clientX, startY: ev.clientY, vx: ui.view.x, vy: ui.view.y, moved: false };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+  }
+
+  function onPointerMove(ev) {
+    if (!dragState) return;
+    if (dragState.kind === 'pan') {
+      const dx = ev.clientX - dragState.startX, dy = ev.clientY - dragState.startY;
+      if (Math.hypot(dx, dy) > 3) dragState.moved = true;
+      ui.view.x = dragState.vx + dx;
+      ui.view.y = dragState.vy + dy;
+      applyViewportTransform();
+    } else if (dragState.kind === 'node') {
+      if (Math.hypot(ev.clientX - dragState.startClientX, ev.clientY - dragState.startClientY) > 4) {
+        dragState.moved = true;
+      }
+      if (dragState.moved) {
+        const w = clientToWorld(ev.clientX, ev.clientY);
+        dragState.node.x = Math.round(w.x + dragState.offsetX);
+        dragState.node.y = Math.round(w.y + dragState.offsetY);
+        dragState.node.pinned = true;
+        renderSVG();
+      }
+    } else if (dragState.kind === 'edge') {
+      const w = clientToWorld(ev.clientX, ev.clientY);
+      drawDraftEdge(dragState.srcNode.x, dragState.srcNode.y, w.x, w.y);
+    }
+  }
+
+  function onPointerUp(ev) {
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerup', onPointerUp);
+    if (!dragState) return;
+
+    if (dragState.kind === 'pan' && !dragState.moved) {
+      closeInspector();
+    } else if (dragState.kind === 'node') {
+      if (dragState.moved) {
+        pushHistory();
+        showToast(`已微调「${dragState.node.label}」位置（已固定，点击“重排”可恢复全自动）`);
+      } else {
+        selectItem('node', dragState.node.id);
+      }
+    } else if (dragState.kind === 'edge') {
+      document.getElementById('layer-draft').innerHTML = '';
+      const w = clientToWorld(ev.clientX, ev.clientY);
+      const graph = activeGraph();
+      const target = graph.nodes.find(n => {
+        const sz = getNodeSize(n);
+        return Math.abs(w.x - n.x) <= sz.w / 2 + 10 && Math.abs(w.y - n.y) <= sz.h / 2 + 10;
+      });
+      if (target) {
+        const cfg = readFormRelationConfig();
+        const edge = {
+          id: uid('e'), source: dragState.srcNode.id, target: target.id,
+          sourceEnd: cfg.sourceEnd, targetEnd: cfg.targetEnd,
+          style: cfg.style, unknown: cfg.unknown, label: '', note: ''
+        };
+        graph.edges.push(edge);
+        pushHistory();
+        syncAllViews();
+        runAutoLayout({ respectPinned: true, animate: true, fitAfter: false });
+        selectItem('edge', edge.id);
+        showToast(`已连接 ${dragState.srcNode.label} ${edgeToOperator(edge)} ${target.label}`);
+      }
+    }
+    dragState = null;
+  }
+
+  /* =========================================================================
+   * 10. INSPECTOR, SIDEBAR LISTS, POPOVER & FORM LOGIC
+   * ========================================================================= */
+  function selectItem(type, id) {
+    ui.selectedType = type;
+    ui.selectedId = id;
+    renderSVG();
+    renderInspector();
+    renderManageLists();
+  }
+
+  function closeInspector() {
+    ui.selectedType = null;
+    ui.selectedId = null;
+    document.getElementById('inspector').classList.remove('open');
+    renderSVG();
+    renderManageLists();
+  }
+
+  function renderInspector() {
+    const box = document.getElementById('inspector');
+    const graph = activeGraph();
+    if (!ui.selectedType || !ui.selectedId) { box.classList.remove('open'); return; }
+
+    if (ui.selectedType === 'node') {
+      const n = graph.nodes.find(x => x.id === ui.selectedId);
+      if (!n) { closeInspector(); return; }
+      const typeOpts = Object.entries(NODE_TYPES)
+        .map(([k, v]) => `<option value="${k}" ${n.type === k ? 'selected' : ''}>${v.name}</option>`).join('');
+      box.innerHTML = `
+        <div class="inspector-head">
+          <div class="inspector-title">🧬 编辑调控因子</div>
+          <button class="mini-del" id="insClose">✕</button>
+        </div>
+        <div class="field-col" style="margin-bottom:8px;">
+          <label class="field-label">名称</label>
+          <input type="text" id="insNodeLabel" value="${escapeHtml(n.label)}" />
+        </div>
+        <div class="field-col" style="margin-bottom:8px;">
+          <label class="field-label">因子类别</label>
+          <select id="insNodeType">${typeOpts}</select>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="insNodeItalic" ${n.italic ? 'checked' : ''} />
+          <span>斜体显示（植物基因书写规范，如 <i>FT</i>）</span>
+        </label>
+        <label class="checkbox-row" style="margin-bottom:8px;">
+          <input type="checkbox" id="insNodePinned" ${n.pinned ? 'checked' : ''} />
+          <span>固定当前坐标（自动排版时不移动）</span>
+        </label>
+        <div class="field-col" style="margin-bottom:10px;">
+          <label class="field-label">文献注释 / 基因 ID</label>
+          <textarea id="insNodeNote" rows="3" placeholder="如 AT1G65480，叶片韧皮部伴胞表达...">${escapeHtml(n.note || '')}</textarea>
+        </div>
+        <div class="field-row" style="margin-bottom:0;">
+          <button class="btn btn-primary" id="insNodeSave" style="flex:1;justify-content:center;">保存修改</button>
+          <button class="btn btn-danger" id="insNodeDel">删除</button>
+        </div>`;
+      box.classList.add('open');
+
+      document.getElementById('insClose').onclick = closeInspector;
+      document.getElementById('insNodeType').onchange = e => {
+        document.getElementById('insNodeItalic').checked = NODE_TYPES[e.target.value].italic;
+      };
+      document.getElementById('insNodeSave').onclick = () => {
+        const lbl = document.getElementById('insNodeLabel').value.trim();
+        if (!lbl) return;
+        n.label = lbl;
+        n.type = document.getElementById('insNodeType').value;
+        n.italic = document.getElementById('insNodeItalic').checked;
+        n.pinned = document.getElementById('insNodePinned').checked;
+        n.note = document.getElementById('insNodeNote').value.trim();
+        pushHistory(); syncAllViews(); renderSVG();
+        showToast(`已更新因子「${n.label}」`);
+      };
+      document.getElementById('insNodeDel').onclick = () => {
+        graph.nodes = graph.nodes.filter(x => x.id !== n.id);
+        graph.edges = graph.edges.filter(e => e.source !== n.id && e.target !== n.id);
+        closeInspector(); pushHistory(); syncAllViews();
+        runAutoLayout({ respectPinned: true, animate: true, fitAfter: false });
+      };
+    } else if (ui.selectedType === 'edge') {
+      const e = graph.edges.find(x => x.id === ui.selectedId);
+      if (!e) { closeInspector(); return; }
+      const u = graph.nodes.find(x => x.id === e.source);
+      const v = graph.nodes.find(x => x.id === e.target);
+      const endOpts = val => `
+        <option value="none" ${val === 'none' ? 'selected' : ''}>无</option>
+        <option value="arrow" ${val === 'arrow' ? 'selected' : ''}>促进箭头</option>
+        <option value="bar" ${val === 'bar' ? 'selected' : ''}>抑制横杠头</option>`;
+
+      box.innerHTML = `
+        <div class="inspector-head">
+          <div class="inspector-title">🔗 编辑调控关系</div>
+          <button class="mini-del" id="insClose">✕</button>
+        </div>
+        <div style="font-size:12px;font-weight:700;margin-bottom:10px;padding:6px 8px;background:var(--bg-panel-alt);border-radius:6px;text-align:center;">
+          ${escapeHtml(u?.label || '?')} <span class="mono" style="color:var(--accent);margin:0 4px;">${escapeHtml(edgeToOperator(e))}</span> ${escapeHtml(v?.label || '?')}
+        </div>
+        <div class="field-row">
+          <div class="field-col">
+            <label class="field-label">${escapeHtml(u?.label || 'A')} 端</label>
+            <select id="insSrcEnd">${endOpts(e.sourceEnd)}</select>
+          </div>
+          <div class="field-col">
+            <label class="field-label">${escapeHtml(v?.label || 'B')} 端</label>
+            <select id="insTgtEnd">${endOpts(e.targetEnd)}</select>
+          </div>
+        </div>
+        <div class="field-col" style="margin-bottom:8px;">
+          <label class="field-label">直接 / 间接（线型）</label>
+          <select id="insStyle">
+            <option value="solid" ${e.style === 'solid' ? 'selected' : ''}>实线 — 直接关系</option>
+            <option value="dashed" ${e.style === 'dashed' ? 'selected' : ''}>虚线 - - 间接关系</option>
+          </select>
+        </div>
+        <label class="checkbox-row" style="margin-bottom:8px;">
+          <input type="checkbox" id="insUnknown" ${e.unknown ? 'checked' : ''} />
+          <span>连接中标注 <strong>“?”</strong>（未知 / 待验证）</span>
+        </label>
+        <div class="field-col" style="margin-bottom:8px;">
+          <label class="field-label">连线短标签（如 ChIP / 磷酸化）</label>
+          <input type="text" id="insEdgeLabel" value="${escapeHtml(e.label || '')}" />
+        </div>
+        <div class="field-col" style="margin-bottom:10px;">
+          <label class="field-label">详细文献证据</label>
+          <textarea id="insEdgeNote" rows="2" placeholder="如 Fig. 3C EMSA 验证直接结合 G-box...">${escapeHtml(e.note || '')}</textarea>
+        </div>
+        <div class="field-row" style="margin-bottom:0;">
+          <button class="btn" id="insEdgeRev" title="对调方向">⇄ 反向</button>
+          <button class="btn btn-primary" id="insEdgeSave" style="flex:1;justify-content:center;">保存</button>
+          <button class="btn btn-danger" id="insEdgeDel">删除</button>
+        </div>`;
+      box.classList.add('open');
+
+      document.getElementById('insClose').onclick = closeInspector;
+      document.getElementById('insEdgeRev').onclick = () => {
+        [e.source, e.target] = [e.target, e.source];
+        [e.sourceEnd, e.targetEnd] = [e.targetEnd, e.sourceEnd];
+        pushHistory(); syncAllViews();
+        runAutoLayout({ respectPinned: true, animate: true, fitAfter: false });
+        renderInspector();
+      };
+      document.getElementById('insEdgeSave').onclick = () => {
+        e.sourceEnd = document.getElementById('insSrcEnd').value;
+        e.targetEnd = document.getElementById('insTgtEnd').value;
+        e.style = document.getElementById('insStyle').value;
+        e.unknown = document.getElementById('insUnknown').checked;
+        e.label = document.getElementById('insEdgeLabel').value.trim();
+        e.note = document.getElementById('insEdgeNote').value.trim();
+        pushHistory(); syncAllViews();
+        runAutoLayout({ respectPinned: true, animate: true, fitAfter: false });
+        renderInspector();
+        showToast('已更新调控关系');
+      };
+      document.getElementById('insEdgeDel').onclick = () => {
+        graph.edges = graph.edges.filter(x => x.id !== e.id);
+        closeInspector(); pushHistory(); syncAllViews();
+        runAutoLayout({ respectPinned: true, animate: true, fitAfter: false });
+      };
+    }
+  }
+
+  function renderManageLists() {
+    const graph = activeGraph();
+    const q = (document.getElementById('listSearch').value || '').trim().toLowerCase();
+    const nodeMap = new Map(graph.nodes.map(n => [n.id, n]));
+
+    const filteredNodes = graph.nodes.filter(n => !q || n.label.toLowerCase().includes(q) || (n.note || '').toLowerCase().includes(q));
+    document.getElementById('countNodes').textContent = graph.nodes.length;
+    const nBox = document.getElementById('nodesList');
+    nBox.innerHTML = '';
+    for (const n of filteredNodes) {
+      const spec = NODE_TYPES[n.type] || NODE_TYPES.gene;
+      const div = document.createElement('div');
+      div.className = 'list-item' + (ui.selectedType === 'node' && ui.selectedId === n.id ? ' selected' : '');
+      div.innerHTML = `
+        <span class="item-dot" style="background:${spec.stroke}"></span>
+        <span class="item-main" style="${n.italic ? 'font-style:italic;' : ''}font-weight:600;">${escapeHtml(n.label)}</span>
+        <span class="item-tag">${spec.short}</span>
+        <button class="mini-del" title="删除">✕</button>`;
+      div.onclick = () => selectItem('node', n.id);
+      div.querySelector('.mini-del').onclick = ev => {
+        ev.stopPropagation();
+        graph.nodes = graph.nodes.filter(x => x.id !== n.id);
+        graph.edges = graph.edges.filter(e => e.source !== n.id && e.target !== n.id);
+        if (ui.selectedId === n.id) closeInspector();
+        pushHistory(); syncAllViews();
+        runAutoLayout({ respectPinned: true, animate: true, fitAfter: false });
+      };
+      nBox.appendChild(div);
+    }
+
+    const filteredEdges = graph.edges.filter(e => {
+      if (!q) return true;
+      const u = nodeMap.get(e.source)?.label || '', v = nodeMap.get(e.target)?.label || '';
+      return u.toLowerCase().includes(q) || v.toLowerCase().includes(q) || (e.label || '').toLowerCase().includes(q);
+    });
+    document.getElementById('countEdges').textContent = graph.edges.length;
+    const eBox = document.getElementById('edgesList');
+    eBox.innerHTML = '';
+    for (const e of filteredEdges) {
+      const u = nodeMap.get(e.source)?.label || '?', v = nodeMap.get(e.target)?.label || '?';
+      const div = document.createElement('div');
+      div.className = 'list-item' + (ui.selectedType === 'edge' && ui.selectedId === e.id ? ' selected' : '');
+      div.innerHTML = `
+        <span class="item-main">${escapeHtml(u)} <code class="mono" style="color:var(--accent)">${escapeHtml(edgeToOperator(e))}</code> ${escapeHtml(v)}</span>
+        ${e.label ? `<span class="item-tag">${escapeHtml(e.label.slice(0, 10))}</span>` : ''}
+        <button class="mini-del" title="删除">✕</button>`;
+      div.onclick = () => selectItem('edge', e.id);
+      div.querySelector('.mini-del').onclick = ev => {
+        ev.stopPropagation();
+        graph.edges = graph.edges.filter(x => x.id !== e.id);
+        if (ui.selectedId === e.id) closeInspector();
+        pushHistory(); syncAllViews();
+        runAutoLayout({ respectPinned: true, animate: true, fitAfter: false });
+      };
+      eBox.appendChild(div);
+    }
+  }
+
+  function updateLayoutUI() {
+    const graph = activeGraph();
+    const isAuto = graph.layoutMode === 'auto';
+    const curName = LAYOUT_META[ui.activeLayout]?.short || '垂直层级';
+    document.getElementById('layoutPillText').textContent = isAuto
+      ? `✨ 智能排版：${curName}`
+      : `📐 手动排版：${curName}`;
+
+    const a = ui.lastAnalysis || analyzeTopology(graph.nodes, graph.edges);
+    document.getElementById('layoutAnalysisText').textContent = a.reason;
+    document.getElementById('metricsBar').innerHTML = `
+      <div class="metric-box"><div class="metric-val">${a.N} / ${a.E}</div><div class="metric-lbl">因子 / 关系</div></div>
+      <div class="metric-box"><div class="metric-val">${a.depth}</div><div class="metric-lbl">层级深度</div></div>
+      <div class="metric-box"><div class="metric-val">${Math.round(a.cycleRatio * 100)}%</div><div class="metric-lbl">环路占比</div></div>
+      <div class="metric-box"><div class="metric-val">${a.maxDeg}</div><div class="metric-lbl">最大枢纽度</div></div>`;
+
+    const optsBox = document.getElementById('layoutOptions');
+    optsBox.innerHTML = '';
+    for (const [key, meta] of Object.entries(LAYOUT_META)) {
+      const isSelected = graph.layoutMode === key;
+      const isRec = key === a.recommended;
+      const item = document.createElement('div');
+      item.className = 'layout-option' + (isSelected ? ' active' : '');
+      item.innerHTML = `
+        <div style="font-size:15px;margin-top:1px;">${key === 'auto' ? '✨' : '📐'}</div>
+        <div style="flex:1;">
+          <div style="font-weight:700;font-size:12.5px;display:flex;align-items:center;gap:6px;">
+            ${meta.name}
+            ${isRec ? '<span style="font-size:10px;padding:1px 5px;border-radius:4px;background:var(--accent);color:#fff;">当前最优推荐</span>' : ''}
+          </div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;line-height:1.4;">${meta.desc}</div>
+        </div>`;
+      item.onclick = () => {
+        graph.layoutMode = key;
+        graph.nodes.forEach(n => n.pinned = false);
+        pushHistory();
+        runAutoLayout({ respectPinned: false, animate: true, fitAfter: true, notifySwitch: false });
+        document.getElementById('layoutPopover').classList.remove('open');
+      };
+      optsBox.appendChild(item);
+    }
+  }
+
+  function syncAllViews() {
+    const graph = activeGraph();
+    // Pathway dropdown
+    const sel = document.getElementById('pathwaySelect');
+    sel.innerHTML = state.pathways.map(p =>
+      `<option value="${p.id}" ${p.id === graph.id ? 'selected' : ''}>${escapeHtml(p.title)} (${p.nodes.length})</option>`
+    ).join('');
+
+    // Node autocomplete datalist
+    document.getElementById('nodeDatalist').innerHTML = graph.nodes
+      .map(n => `<option value="${escapeHtml(n.label)}"></option>`).join('');
+
+    // DSL textarea
+    document.getElementById('dslTextarea').value = serializeGraphToDsl(graph);
+    renderManageLists();
+    updateLayoutUI();
+  }
+
+  /* =========================================================================
+   * 11. FORM & QUICK-ADD HANDLERS
+   * ========================================================================= */
+  let formLineStyle = 'solid';
+
+  function readFormRelationConfig() {
+    return {
+      sourceEnd: document.getElementById('formSrcEnd').value,
+      targetEnd: document.getElementById('formTgtEnd').value,
+      style: formLineStyle,
+      unknown: document.getElementById('formUnknown').checked
+    };
+  }
+
+  function applyRelationPreset(preset) {
+    document.querySelectorAll('#relPresetGrid .rel-chip').forEach(b => b.classList.toggle('active', b.dataset.preset === preset));
+    const se = document.getElementById('formSrcEnd');
+    const te = document.getElementById('formTgtEnd');
+    const unk = document.getElementById('formUnknown');
+    if (preset === 'uni_promote')  { se.value = 'none';  te.value = 'arrow'; unk.checked = false; }
+    if (preset === 'uni_inhibit')  { se.value = 'none';  te.value = 'bar';   unk.checked = false; }
+    if (preset === 'unknown')      { se.value = 'none';  te.value = 'none';  unk.checked = true;  }
+    if (preset === 'bi_promote')   { se.value = 'arrow'; te.value = 'arrow'; unk.checked = false; }
+    if (preset === 'bi_inhibit')   { se.value = 'bar';   te.value = 'bar';   unk.checked = false; }
+    if (preset === 'bi_feedback')  { se.value = 'bar';   te.value = 'arrow'; unk.checked = false; }
+  }
+
+  function handleQuickInputPreview() {
+    const val = document.getElementById('quickInput').value;
+    const prev = document.getElementById('quickPreview');
+    if (!val.trim()) {
+      prev.textContent = '输入关系按 Enter 添加；支持链式如 A -> B -| C : 备注';
+      return;
+    }
+    const parsed = parseDslLine(val);
+    if (!parsed) {
+      prev.innerHTML = '<span style="color:var(--inhibit)">格式未识别，请用 ->、-|、-.>、-.|、<->、|-|、|-> 或 -?- 连接因子</span>';
+      return;
+    }
+    if (parsed.edges.length === 0) {
+      const n = parsed.nodes[0];
+      const t = n.explicitType || guessNodeType(n.label);
+      prev.innerHTML = `将添加因子 <strong>${escapeHtml(n.label)}</strong>（${NODE_TYPES[t].name}）`;
+      return;
+    }
+    const chips = parsed.edges.map(e => {
+      const dirTxt = (e.sourceEnd !== 'none' && e.targetEnd !== 'none') ? '双向' : '单向';
+      const lineTxt = e.style === 'dashed' ? '间接(虚线)' : '直接(实线)';
+      const qTxt = e.unknown ? '·未知?' : '';
+      return `<span><strong>${escapeHtml(e.sourceLabel)}</strong> <code class="mono" style="color:var(--accent)">${escapeHtml(edgeToOperator(e))}</code> <strong>${escapeHtml(e.targetLabel)}</strong> <small>(${dirTxt}·${lineTxt}${qTxt})</small></span>`;
+    });
+    prev.innerHTML = chips.join(' ； ');
+  }
+
+  function handleQuickAddSubmit() {
+    const inp = document.getElementById('quickInput');
+    const val = inp.value.trim();
+    if (!val) return;
+    const parsed = parseDslLine(val);
+    if (!parsed) {
+      showToast('⚠️ 语法未识别，请检查连接符（如 ->、-|、-.>、-?-）');
+      return;
+    }
+    const graph = activeGraph();
+    const res = applyDslToGraph(graph, val, false);
+    inp.value = '';
+    handleQuickInputPreview();
+    pushHistory();
+    syncAllViews();
+    runAutoLayout({ respectPinned: true, animate: true, fitAfter: true });
+    showToast(`已添加 ${res.addedNodes} 个新因子、${res.addedEdges} 条调控关系`);
+  }
+
+  function handleFormAdd() {
+    const srcLbl = document.getElementById('formSrc').value.trim();
+    const tgtLbl = document.getElementById('formTgt').value.trim();
+    if (!srcLbl || !tgtLbl) { showToast('请填写起始因子和目标因子名称'); return; }
+    const graph = activeGraph();
+    const srcTypeVal = document.getElementById('formSrcType').value;
+    const tgtTypeVal = document.getElementById('formTgtType').value;
+    const u = findOrCreateNode(graph, srcLbl, srcTypeVal === 'auto' ? null : srcTypeVal);
+    const v = findOrCreateNode(graph, tgtLbl, tgtTypeVal === 'auto' ? null : tgtTypeVal);
+    const cfg = readFormRelationConfig();
+    const label = document.getElementById('formEdgeLabel').value.trim();
+
+    graph.edges.push({
+      id: uid('e'), source: u.id, target: v.id,
+      sourceEnd: cfg.sourceEnd, targetEnd: cfg.targetEnd,
+      style: cfg.style, unknown: cfg.unknown, label, note: ''
+    });
+
+    document.getElementById('formSrc').value = '';
+    document.getElementById('formTgt').value = '';
+    document.getElementById('formEdgeLabel').value = '';
+    pushHistory();
+    syncAllViews();
+    runAutoLayout({ respectPinned: true, animate: true, fitAfter: true });
+    showToast(`已添加 ${u.label} ${edgeToOperator(graph.edges[graph.edges.length - 1])} ${v.label}`);
+  }
+
+  /* =========================================================================
+   * 12. EXPORTS: SVG, HIGH-DPI PNG, OBSIDIAN CANVAS (.canvas), MARKDOWN, JSON
+   * ========================================================================= */
+  function buildStandaloneSvgString(includeLegend = true) {
+    const graph = activeGraph();
+    if (graph.nodes.length === 0) return '';
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of graph.nodes) {
+      const sz = getNodeSize(n);
+      minX = Math.min(minX, n.x - sz.w / 2 - 42);
+      maxX = Math.max(maxX, n.x + sz.w / 2 + 42);
+      minY = Math.min(minY, n.y - sz.h / 2 - 52);
+      maxY = Math.max(maxY, n.y + sz.h / 2 + 42);
+    }
+    const pad = 34;
+    const legendH = includeLegend ? 44 : 0;
+    const vbX = Math.round(minX - pad);
+    const vbY = Math.round(minY - pad - 24);
+    const vbW = Math.round(Math.max(460, maxX - minX + pad * 2));
+    const vbH = Math.round(maxY - minY + pad * 2 + 24 + legendH);
+    const dark = state.theme === 'dark';
+    const bg = dark ? '#141b17' : '#ffffff';
+    const titleColor = dark ? '#e7efe9' : '#1c2920';
+    const subColor = dark ? '#93a69c' : '#65756d';
+    const proColor = state.monochrome ? titleColor : (dark ? '#40c080' : '#1e7a4c');
+    const inhColor = state.monochrome ? titleColor : (dark ? '#ef635d' : '#c83e3b');
+    const unkColor = state.monochrome ? titleColor : (dark ? '#f0b44c' : '#b7791f');
+
+    const edgesMarkup = document.getElementById('layer-edges').innerHTML;
+    const nodesMarkup = document.getElementById('layer-nodes').innerHTML
+      .replace(/<circle class="connect-port"[^>]*><\/circle>/g, '')
+      .replace(/<circle class="connect-port"[^>]*\/>/g, '');
+
+    const ly = vbY + vbH - 22;
+    const lx = vbX + 20;
+    const legendSvg = includeLegend ? `
+      <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" fill="${subColor}">
+        <line x1="${lx}" y1="${ly}" x2="${lx + 24}" y2="${ly}" stroke="${proColor}" stroke-width="2"/>
+        <path d="M ${lx+31} ${ly} L ${lx+21} ${ly-4} L ${lx+23.5} ${ly} L ${lx+21} ${ly+4} Z" fill="${proColor}"/>
+        <text x="${lx+37}" y="${ly+3.8}">直接促进</text>
+        <line x1="${lx+95}" y1="${ly}" x2="${lx+121}" y2="${ly}" stroke="${inhColor}" stroke-width="2"/>
+        <line x1="${lx+121}" y1="${ly-5}" x2="${lx+121}" y2="${ly+5}" stroke="${inhColor}" stroke-width="2.4" stroke-linecap="round"/>
+        <text x="${lx+128}" y="${ly+3.8}">直接抑制</text>
+        <line x1="${lx+188}" y1="${ly}" x2="${lx+214}" y2="${ly}" stroke="${proColor}" stroke-width="2" stroke-dasharray="5 3"/>
+        <path d="M ${lx+221} ${ly} L ${lx+211} ${ly-4} L ${lx+213.5} ${ly} L ${lx+211} ${ly+4} Z" fill="${proColor}"/>
+        <text x="${lx+227}" y="${ly+3.8}">虚线=间接</text>
+        <line x1="${lx+295}" y1="${ly}" x2="${lx+328}" y2="${ly}" stroke="${subColor}" stroke-width="2"/>
+        <circle cx="${lx+311.5}" cy="${ly}" r="7.5" fill="${bg}" stroke="${unkColor}" stroke-width="1.4"/>
+        <text x="${lx+311.5}" y="${ly+3.5}" text-anchor="middle" font-size="10" font-weight="700" fill="${unkColor}">?</text>
+        <text x="${lx+335}" y="${ly+3.8}">未知/存疑</text>
+      </g>` : '';
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${vbW}" height="${vbH}" viewBox="${vbX} ${vbY} ${vbW} ${vbH}">
+  <rect x="${vbX}" y="${vbY}" width="${vbW}" height="${vbH}" fill="${bg}"/>
+  <text x="${vbX + 20}" y="${vbY + 26}" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="700" fill="${titleColor}">${escapeXml(graph.title)}</text>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    ${edgesMarkup}
+    ${nodesMarkup}
+  </g>
+  ${legendSvg}
+</svg>`;
+  }
+
+  function exportObsidianCanvasJson(graph) {
+    const typeColorMap = {
+      signal: '5', hormone: '3', metabolite: '5', protein: '6',
+      ncrna: '1', tf: '5', gene: '4', phenotype: '4'
+    };
+    const scale = 1.45;
+    const nodeMap = new Map(graph.nodes.map(n => [n.id, n]));
+
+    const canvasNodes = graph.nodes.map(n => {
+      const sz = getNodeSize(n);
+      const w = Math.max(150, Math.round(sz.w * 1.25));
+      const h = n.note ? 92 : 66;
+      const spec = NODE_TYPES[n.type] || NODE_TYPES.gene;
+      const displayName = n.italic ? `*${n.label}*` : `**${n.label}**`;
+      const text = `${displayName}\n\`${spec.name}\`${n.note ? '\n' + n.note : ''}`;
+      return {
+        id: n.id,
+        type: 'text',
+        x: Math.round(n.x * scale - w / 2),
+        y: Math.round(n.y * scale - h / 2),
+        width: w,
+        height: h,
+        color: typeColorMap[n.type] || '4',
+        text
+      };
+    });
+
+    const pickSide = (a, b) => {
+      const dx = b.x - a.x, dy = b.y - a.y;
+      if (Math.abs(dx) > Math.abs(dy) * 1.15) return dx >= 0 ? ['right', 'left'] : ['left', 'right'];
+      return dy >= 0 ? ['bottom', 'top'] : ['top', 'bottom'];
+    };
+
+    const canvasEdges = graph.edges.map(e => {
+      const u = nodeMap.get(e.source), v = nodeMap.get(e.target);
+      if (!u || !v) return null;
+      const [fromSide, toSide] = u.id === v.id ? ['top', 'right'] : pickSide(u, v);
+      const op = edgeToOperator(e);
+      const tags = [];
+      if (e.style === 'dashed') tags.push('间接');
+      if (e.unknown) tags.push('? 未知');
+      if (e.sourceEnd === 'bar' || e.targetEnd === 'bar') tags.push('抑制 ⊣');
+      const lblParts = [op, tags.length ? `(${tags.join('·')})` : '', e.label || ''].filter(Boolean);
+      const color = (e.sourceEnd === 'bar' || e.targetEnd === 'bar')
+        ? ((e.sourceEnd === 'arrow' || e.targetEnd === 'arrow') ? '6' : '1')
+        : (e.unknown && e.sourceEnd === 'none' && e.targetEnd === 'none' ? '3' : '4');
+
+      return {
+        id: e.id,
+        fromNode: e.source,
+        fromSide,
+        fromEnd: e.sourceEnd === 'none' ? 'none' : 'arrow',
+        toNode: e.target,
+        toSide,
+        toEnd: e.targetEnd === 'none' ? 'none' : 'arrow',
+        color,
+        label: lblParts.join(' ')
+      };
+    }).filter(Boolean);
+
+    return JSON.stringify({ nodes: canvasNodes, edges: canvasEdges }, null, 2);
+  }
+
+  function exportObsidianMarkdown(graph) {
+    const nodeMap = new Map(graph.nodes.map(n => [n.id, n]));
+    const dsl = serializeGraphToDsl(graph);
+    const dir = ui.activeLayout === 'hierarchical_lr' ? 'LR' : 'TD';
+    const mermaidLines = [`flowchart ${dir}`];
+    const safeId = id => id.replace(/[^a-zA-Z0-9_]/g, '_');
+
+    for (const n of graph.nodes) {
+      mermaidLines.push(`  ${safeId(n.id)}["${n.label.replace(/"/g, "'")}"]`);
+    }
+    for (const e of graph.edges) {
+      const u = safeId(e.source), v = safeId(e.target);
+      const dashed = e.style === 'dashed';
+      let arrow = dashed ? '-.->' : '-->';
+      if (e.sourceEnd === 'none' && e.targetEnd === 'bar') arrow = dashed ? '-.-x' : '--x';
+      else if (e.sourceEnd === 'arrow' && e.targetEnd === 'arrow') arrow = dashed ? '<-.->' : '<-->';
+      else if (e.sourceEnd === 'bar' && e.targetEnd === 'bar') arrow = dashed ? 'x-.-x' : 'x--x';
+      else if (e.sourceEnd === 'bar' && e.targetEnd === 'arrow') arrow = dashed ? 'x-.->' : 'x-->';
+      else if (e.sourceEnd === 'arrow' && e.targetEnd === 'bar') arrow = dashed ? '<-.-x' : '<--x';
+      else if (e.sourceEnd === 'none' && e.targetEnd === 'none') arrow = dashed ? '-.-' : '---';
+      const lbl = [e.unknown ? '?' : '', e.label || ''].filter(Boolean).join(' ');
+      mermaidLines.push(lbl ? `  ${u} ${arrow}|"${lbl.replace(/"/g, "'")}"| ${v}` : `  ${u} ${arrow} ${v}`);
+    }
+
+    const tableRows = graph.edges.map(e => {
+      const u = nodeMap.get(e.source)?.label || '?';
+      const v = nodeMap.get(e.target)?.label || '?';
+      const dirTxt = (e.sourceEnd !== 'none' && e.targetEnd !== 'none') ? '双向' : '单向';
+      const styleTxt = e.style === 'dashed' ? '间接（虚线）' : '直接（实线）';
+      const unkTxt = e.unknown ? '是 (`?`)' : '否';
+      return `| ${u} | \`${edgeToOperator(e)}\` | ${v} | ${dirTxt} | ${styleTxt} | ${unkTxt} | ${e.label || e.note || '-'} |`;
+    });
+
+    return `# ${graph.title}
+
+> 由 **PlantPath** 生成 · 自动排版算法：${LAYOUT_META[ui.activeLayout]?.name || ui.activeLayout}
+
+## 1. PlantPath 交互式调控图（配合 Obsidian DataviewJS 脚本渲染）
+
+\`\`\`plant-pathway
+${dsl}
+\`\`\`
+
+\`\`\`dataviewjs
+await dv.view("Scripts/plant-pathway")
+\`\`\`
+
+## 2. 调控关系证据表
+
+| 因子 A | 关系 | 因子 B | 方向 | 作用方式 | 未知/存疑 | 文献证据/备注 |
+|---|---|---|---|---|---|---|
+${tableRows.join('\n') || '| - | - | - | - | - | - | - |'}
+
+## 3. Mermaid 通用备份视图
+
+\`\`\`mermaid
+${mermaidLines.join('\n')}
+\`\`\`
+`;
+  }
+
+  function downloadBlob(content, filename, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportPngHighDpi() {
+    const svgStr = buildStandaloneSvgString(true);
+    if (!svgStr) { showToast('画布为空，无法导出'); return; }
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(svgStr, 'image/svg+xml');
+    const svgEl = doc.documentElement;
+    const w = parseInt(svgEl.getAttribute('width'), 10) || 800;
+    const h = parseInt(svgEl.getAttribute('height'), 10) || 600;
+    const scale = 3;
+
+    const img = new Image();
+    const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = w * scale; canvas.height = h * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(scale, scale);
+      ctx.drawImage(img, 0, 0);
+      URL.revokeObjectURL(url);
+      canvas.toBlob(pngBlob => {
+        const purl = URL.createObjectURL(pngBlob);
+        const a = document.createElement('a');
+        a.href = purl; a.download = `${safeFilename(activeGraph().title)}.png`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(purl), 1000);
+        showToast('已导出 3× 高清 PNG 图片');
+      }, 'image/png');
+    };
+    img.src = url;
+  }
+
+  /* =========================================================================
+   * 13. HELPERS (TOOLTIP, TOAST, ESCAPING)
+   * ========================================================================= */
+  let toastTimer = null;
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 3600);
+  }
+
+  const tooltip = document.getElementById('tooltip');
+  function showNodeTooltip(ev, n) {
+    const spec = NODE_TYPES[n.type] || NODE_TYPES.gene;
+    tooltip.innerHTML = `<strong>${escapeHtml(n.label)}</strong> · ${spec.name}${n.note ? '<br/>' + escapeHtml(n.note) : ''}${n.pinned ? '<br/><span style="opacity:.75">📌 已固定位置</span>' : ''}`;
+    tooltip.style.display = 'block';
+    moveTooltip(ev);
+  }
+  function showEdgeTooltip(ev, e) {
+    const graph = activeGraph();
+    const u = graph.nodes.find(x => x.id === e.source)?.label || '?';
+    const v = graph.nodes.find(x => x.id === e.target)?.label || '?';
+    const line = e.style === 'dashed' ? '间接关系（虚线）' : '直接关系（实线）';
+    const unk = e.unknown ? ' · 未知/待验证 (?)' : '';
+    const extra = [e.label, e.note].filter(Boolean).join(' — ');
+    tooltip.innerHTML = `<strong>${escapeHtml(u)} ${escapeHtml(edgeToOperator(e))} ${escapeHtml(v)}</strong><br/>${line}${unk}${extra ? '<br/>' + escapeHtml(extra) : ''}`;
+    tooltip.style.display = 'block';
+    moveTooltip(ev);
+  }
+  function moveTooltip(ev) {
+    tooltip.style.left = Math.min(window.innerWidth - 270, ev.clientX + 14) + 'px';
+    tooltip.style.top = Math.min(window.innerHeight - 90, ev.clientY + 14) + 'px';
+  }
+  function hideTooltip() { tooltip.style.display = 'none'; }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function escapeXml(s) { return escapeHtml(s).replace(/'/g, '&apos;'); }
+  function safeFilename(s) { return s.replace(/[\\/:*?"<>|]/g, '_').trim() || 'plant_pathway'; }
+
+  /* =========================================================================
+   * 14. WIRE UP ALL UI EVENTS & INITIALIZE
+   * ========================================================================= */
+  function initSelectors() {
+    const autoOpt = '<option value="auto">自动识别类别</option>';
+    const opts = Object.entries(NODE_TYPES).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
+    document.getElementById('formSrcType').innerHTML = autoOpt + opts;
+    document.getElementById('formTgtType').innerHTML = autoOpt + opts;
+    document.getElementById('soloType').innerHTML = autoOpt + opts;
+  }
+
+  function applyThemeAndPrefs() {
+    document.documentElement.setAttribute('data-theme', state.theme);
+    document.getElementById('btnTheme').textContent = state.theme === 'dark' ? '🌙' : '☀';
+    document.getElementById('btnMono').textContent = state.monochrome ? '⬛ 黑白' : '🎨 彩色';
+    document.getElementById('stageWrap').classList.toggle('no-grid', !state.showGrid);
+    document.getElementById('stageWrap').classList.toggle('connect-mode', state.connectMode);
+    document.getElementById('btnConnectMode').classList.toggle('btn-active', state.connectMode);
+    document.getElementById('btnEdgeLabels').classList.toggle('btn-active', state.showEdgeLabels);
+  }
+
+  function bindEvents() {
+    // Sidebar collapse & tabs
+    document.getElementById('btnToggleSidebar').onclick = () => {
+      document.getElementById('sidebar').classList.toggle('collapsed');
+      setTimeout(() => fitToView(true), 220);
+    };
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        ['add', 'list', 'dsl'].forEach(t => {
+          document.getElementById('tab-' + t).style.display = btn.dataset.tab === t ? 'flex' : 'none';
+        });
+        if (btn.dataset.tab === 'dsl') document.getElementById('dslTextarea').value = serializeGraphToDsl(activeGraph());
+      };
+    });
+
+    // Pathway switcher & new
+    document.getElementById('pathwaySelect').onchange = e => {
+      state.activeId = e.target.value;
+      closeInspector();
+      historyStack = [JSON.stringify(activeGraph())];
+      historyPtr = 0;
+      updateUndoButtons();
+      syncAllViews();
+      runAutoLayout({ respectPinned: true, animate: false, fitAfter: true, notifySwitch: false });
+      saveStorage();
+    };
+    document.getElementById('btnNewPathway').onclick = () => {
+      const name = prompt('请输入新文献通路的名称（例如：作者+年份+基因通路）：', `文献通路 ${state.pathways.length + 1}`);
+      if (!name || !name.trim()) return;
+      const g = { id: uid('pw'), title: name.trim(), layoutMode: 'auto', nodes: [], edges: [] };
+      state.pathways.push(g);
+      state.activeId = g.id;
+      closeInspector();
+      historyStack = [JSON.stringify(g)]; historyPtr = 0; updateUndoButtons();
+      syncAllViews(); renderSVG(); fitToView(); saveStorage();
+      showToast(`已创建空白文献通路「${g.title}」`);
+    };
+
+    // Preset loader
+    document.getElementById('presetSelect').onchange = e => {
+      const key = e.target.value;
+      if (!key || !PRESETS[key]) return;
+      const p = PRESETS[key];
+      const g = buildGraphFromDsl(p.title, p.dsl);
+      state.pathways.push(g);
+      state.activeId = g.id;
+      e.target.value = '';
+      closeInspector();
+      historyStack = [JSON.stringify(g)]; historyPtr = 0; updateUndoButtons();
+      syncAllViews();
+      runAutoLayout({ respectPinned: false, animate: true, fitAfter: true, notifySwitch: false });
+      showToast(`已载入示例「${p.title}」→ 自动选择：${LAYOUT_META[ui.activeLayout].name}`);
+      saveStorage();
+    };
+
+    // Layout popover & relayout
+    const pop = document.getElementById('layoutPopover');
+    const layoutBtn = document.getElementById('btnLayoutMenu');
+    layoutBtn.onclick = ev => {
+      ev.stopPropagation();
+      updateLayoutUI();
+      pop.classList.toggle('open');
+    };
+    document.getElementById('btnClosePopover').onclick = ev => {
+      ev.stopPropagation();
+      pop.classList.remove('open');
+    };
+    document.addEventListener('click', ev => {
+      if (pop.classList.contains('open') && !pop.contains(ev.target) && !layoutBtn.contains(ev.target)) {
+        pop.classList.remove('open');
+      }
+    });
+    document.getElementById('btnRelayout').onclick = () => {
+      activeGraph().nodes.forEach(n => n.pinned = false);
+      pushHistory();
+      runAutoLayout({ respectPinned: false, animate: true, fitAfter: true, notifySwitch: false });
+      showToast(`已按「${LAYOUT_META[ui.activeLayout].name}」重新排布全部因子`);
+    };
+
+    // Quick Input
+    const qInp = document.getElementById('quickInput');
+    qInp.addEventListener('input', handleQuickInputPreview);
+    qInp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); handleQuickAddSubmit(); } });
+    document.getElementById('btnQuickAdd').onclick = handleQuickAddSubmit;
+    document.querySelectorAll('#syntaxHints .hint-tag').forEach(tag => {
+      tag.onclick = () => {
+        const ins = tag.dataset.insert;
+        const pos = qInp.selectionStart ?? qInp.value.length;
+        qInp.value = qInp.value.slice(0, pos) + ins + qInp.value.slice(pos);
+        qInp.focus();
+        qInp.setSelectionRange(pos + ins.length, pos + ins.length);
+        handleQuickInputPreview();
+      };
+    });
+
+    // Visual Form
+    document.querySelectorAll('#relPresetGrid .rel-chip').forEach(btn => {
+      btn.onclick = () => applyRelationPreset(btn.dataset.preset);
+    });
+    document.querySelectorAll('#styleSegment .seg-btn').forEach(btn => {
+      btn.onclick = () => {
+        formLineStyle = btn.dataset.style;
+        document.querySelectorAll('#styleSegment .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+      };
+    });
+    document.getElementById('btnFormAdd').onclick = handleFormAdd;
+
+    // Solo factor add
+    document.getElementById('btnSoloAdd').onclick = () => {
+      const name = document.getElementById('soloName').value.trim();
+      if (!name) return;
+      const t = document.getElementById('soloType').value;
+      const note = document.getElementById('soloNote').value.trim();
+      findOrCreateNode(activeGraph(), name, t === 'auto' ? null : t, note);
+      document.getElementById('soloName').value = '';
+      document.getElementById('soloNote').value = '';
+      pushHistory(); syncAllViews();
+      runAutoLayout({ respectPinned: true, animate: true, fitAfter: true });
+      showToast(`已添加因子「${name}」`);
+    };
+
+    // List search & clear
+    document.getElementById('listSearch').oninput = renderManageLists;
+    document.getElementById('btnClearAll').onclick = () => {
+      if (!confirm('确定要清空当前文献通路中的所有因子和关系吗？')) return;
+      const g = activeGraph();
+      g.nodes = []; g.edges = [];
+      closeInspector(); pushHistory(); syncAllViews(); renderSVG();
+    };
+
+    // DSL Tab
+    document.getElementById('btnApplyDsl').onclick = () => {
+      const g = activeGraph();
+      applyDslToGraph(g, document.getElementById('dslTextarea').value, true);
+      closeInspector(); pushHistory(); syncAllViews();
+      runAutoLayout({ respectPinned: false, animate: true, fitAfter: true });
+      showToast('已从文本源码同步并重新自动排版');
+    };
+    document.getElementById('btnCopyDsl').onclick = () => {
+      const block = '```plant-pathway\n' + serializeGraphToDsl(activeGraph()) + '\n```\n\n```dataviewjs\nawait dv.view("Scripts/plant-pathway")\n```';
+      navigator.clipboard?.writeText(block).then(() => showToast('已复制 Obsidian 代码块到剪贴板！'))
+        .catch(() => showToast('复制失败，请手动全选文本框复制'));
+    };
+
+    // Canvas controls
+    const svg = document.getElementById('pathway-svg');
+    svg.addEventListener('pointerdown', onStagePointerDown);
+    svg.addEventListener('wheel', ev => {
+      ev.preventDefault();
+      const rect = svg.getBoundingClientRect();
+      const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+      const factor = ev.deltaY < 0 ? 1.12 : 0.89;
+      const nextScale = Math.max(0.22, Math.min(3.2, ui.view.scale * factor));
+      ui.view.x = mx - (mx - ui.view.x) * (nextScale / ui.view.scale);
+      ui.view.y = my - (my - ui.view.y) * (nextScale / ui.view.scale);
+      ui.view.scale = nextScale;
+      applyViewportTransform();
+    }, { passive: false });
+
+    const zoomBy = f => {
+      const rect = svg.getBoundingClientRect();
+      const cx = rect.width / 2, cy = rect.height / 2;
+      const ns = Math.max(0.22, Math.min(3.2, ui.view.scale * f));
+      ui.view.x = cx - (cx - ui.view.x) * (ns / ui.view.scale);
+      ui.view.y = cy - (cy - ui.view.y) * (ns / ui.view.scale);
+      ui.view.scale = ns;
+      applyViewportTransform();
+    };
+    document.getElementById('btnZoomIn').onclick = () => zoomBy(1.22);
+    document.getElementById('btnZoomOut').onclick = () => zoomBy(0.82);
+    document.getElementById('btnFit').onclick = () => fitToView(true);
+    document.getElementById('btnConnectMode').onclick = () => {
+      state.connectMode = !state.connectMode;
+      applyThemeAndPrefs();
+      showToast(state.connectMode ? '拖线模式已开启：按住任意因子拖向另一个因子即可连线' : '已切换回常规拖拽模式');
+    };
+    document.getElementById('btnEdgeLabels').onclick = () => {
+      state.showEdgeLabels = !state.showEdgeLabels;
+      applyThemeAndPrefs(); renderSVG(); saveStorage();
+    };
+    document.getElementById('btnGrid').onclick = () => {
+      state.showGrid = !state.showGrid;
+      applyThemeAndPrefs(); saveStorage();
+    };
+
+    // Legend collapse
+    document.getElementById('legendToggle').onclick = () => {
+      const c = document.getElementById('legendContent');
+      const hidden = c.style.display === 'none';
+      c.style.display = hidden ? 'block' : 'none';
+      document.getElementById('legendArrow').textContent = hidden ? '▾' : '▸';
+    };
+
+    // Undo / Redo / Theme / Monochrome
+    const restoreHistory = () => {
+      const idx = state.pathways.findIndex(p => p.id === state.activeId);
+      if (idx >= 0) state.pathways[idx] = JSON.parse(historyStack[historyPtr]);
+      closeInspector(); updateUndoButtons(); syncAllViews(); renderSVG(); saveStorage();
+    };
+    document.getElementById('btnUndo').onclick = () => { if (historyPtr > 0) { historyPtr--; restoreHistory(); } };
+    document.getElementById('btnRedo').onclick = () => { if (historyPtr < historyStack.length - 1) { historyPtr++; restoreHistory(); } };
+    document.getElementById('btnTheme').onclick = () => {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      applyThemeAndPrefs(); renderSVG(); saveStorage();
+    };
+    document.getElementById('btnMono').onclick = () => {
+      state.monochrome = !state.monochrome;
+      applyThemeAndPrefs(); renderSVG(); saveStorage();
+    };
+
+    // Export Modal
+    const modal = document.getElementById('exportModal');
+    document.getElementById('btnExport').onclick = () => modal.classList.add('open');
+    document.getElementById('btnCloseExport').onclick = () => modal.classList.remove('open');
+    modal.onclick = e => { if (e.target === modal) modal.classList.remove('open'); };
+
+    document.getElementById('expSvg').onclick = () => {
+      const s = buildStandaloneSvgString(true);
+      if (!s) return;
+      downloadBlob(s, `${safeFilename(activeGraph().title)}.svg`, 'image/svg+xml;charset=utf-8');
+      modal.classList.remove('open'); showToast('已导出矢量 SVG 文件');
+    };
+    document.getElementById('expPng').onclick = () => { modal.classList.remove('open'); exportPngHighDpi(); };
+    document.getElementById('expCanvas').onclick = () => {
+      const json = exportObsidianCanvasJson(activeGraph());
+      downloadBlob(json, `${safeFilename(activeGraph().title)}.canvas`, 'application/json;charset=utf-8');
+      modal.classList.remove('open'); showToast('已导出 Obsidian Canvas (.canvas) 文件');
+    };
+    document.getElementById('expMarkdown').onclick = () => {
+      const md = exportObsidianMarkdown(activeGraph());
+      downloadBlob(md, `${safeFilename(activeGraph().title)}.md`, 'text/markdown;charset=utf-8');
+      modal.classList.remove('open'); showToast('已导出 Obsidian Markdown 文献笔记');
+    };
+    document.getElementById('expJson').onclick = () => {
+      downloadBlob(JSON.stringify(activeGraph(), null, 2), `${safeFilename(activeGraph().title)}.json`, 'application/json;charset=utf-8');
+      modal.classList.remove('open'); showToast('已导出工程 JSON 备份');
+    };
+    document.getElementById('impJson').onclick = () => document.getElementById('jsonFileInput').click();
+    document.getElementById('jsonFileInput').onchange = ev => {
+      const file = ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const obj = JSON.parse(reader.result);
+          if (!Array.isArray(obj.nodes) || !Array.isArray(obj.edges)) throw new Error('格式无效');
+          obj.id = uid('pw');
+          obj.title = obj.title || file.name.replace(/\.json$/i, '');
+          obj.layoutMode = obj.layoutMode || 'auto';
+          state.pathways.push(obj);
+          state.activeId = obj.id;
+          modal.classList.remove('open');
+          historyStack = [JSON.stringify(obj)]; historyPtr = 0; updateUndoButtons();
+          syncAllViews(); renderSVG(); fitToView(); saveStorage();
+          showToast(`已导入工程「${obj.title}」`);
+        } catch (err) { showToast('导入失败：JSON 格式不正确'); }
+      };
+      reader.readAsText(file);
+      ev.target.value = '';
+    };
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', ev => {
+      const tag = document.activeElement?.tagName;
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !typing) {
+        ev.preventDefault();
+        if (ev.shiftKey) document.getElementById('btnRedo').click();
+        else document.getElementById('btnUndo').click();
+      } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'y' && !typing) {
+        ev.preventDefault(); document.getElementById('btnRedo').click();
+      } else if (!typing && (ev.key === 'Delete' || ev.key === 'Backspace') && ui.selectedId) {
+        ev.preventDefault();
+        if (ui.selectedType === 'node') document.getElementById('insNodeDel')?.click();
+        else if (ui.selectedType === 'edge') document.getElementById('insEdgeDel')?.click();
+      } else if (!typing && ev.key.toLowerCase() === 'f') {
+        fitToView(true);
+      } else if (!typing && ev.key.toLowerCase() === 'r') {
+        document.getElementById('btnRelayout').click();
+      } else if (ev.key === 'Escape') {
+        closeInspector(); pop.classList.remove('open'); modal.classList.remove('open');
+      }
+    });
+
+    window.addEventListener('resize', () => fitToView(false));
+  }
+
+  // Expose internal API for automated testing / console scripting
+  window.PlantPathAPI = {
+    parseDslLine, serializeGraphToDsl, analyzeTopology, computeGraphLayout,
+    exportObsidianCanvasJson, exportObsidianMarkdown, buildStandaloneSvgString,
+    NODE_TYPES, PRESETS, getActiveGraph: activeGraph
+  };
+
+  // Boot
+  initSelectors();
+  loadStorage();
+  applyThemeAndPrefs();
+  bindEvents();
+  historyStack = [JSON.stringify(activeGraph())];
+  historyPtr = 0;
+  updateUndoButtons();
+  syncAllViews();
+  runAutoLayout({ respectPinned: true, animate: false, fitAfter: true, notifySwitch: false });
+})();
+</script>
+</body>
+</html>
