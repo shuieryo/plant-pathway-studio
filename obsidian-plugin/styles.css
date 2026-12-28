@@ -878,3 +878,9 @@ body.theme-dark .ppath-toast, .ppath-dark .ppath-toast {
 }
 .ppath-star-btn:hover { color: #d97706 !important; transform: scale(1.15); }
 .ppath-star-btn.ppath-starred { color: #f59e0b !important; }
+
+/* Protein Complex Capsule */
+.ppath-svg-complex { cursor: grab; }
+.ppath-svg-complex:active { cursor: grabbing; }
+.ppath-svg-complex:hover .ppath-complex-shell { stroke-width: 2.5; }
+.ppath-svg-complex.ppath-selected .ppath-complex-shell { filter: drop-shadow(0 0 6px rgba(124,92,224,0.45)); }

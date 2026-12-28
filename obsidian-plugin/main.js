@@ -475,6 +475,17 @@ function serializeGraphToDsl(graph) {
       lines.push(`${src.title} ${op} ${tgt.title}${note ? ' : ' + note : ''}`);
     }
   }
+  const complexes = graph.complexes || [];
+  if (complexes.length) {
+    lines.push('');
+    for (const c of complexes) {
+      const mLabels = (c.memberIds || []).map(id => nodeMap.get(id)?.label).filter(Boolean);
+      if (mLabels.length >= 2) {
+        const oriTag = c.orientation === 'vertical' ? ' [vertical]' : '';
+        lines.push(`@复合体 ${c.name || mLabels.join('–')}${oriTag} : ${mLabels.join(' + ')}`);
+      }
+    }
+  }
   return lines.join('\n').trim();
 }
 
@@ -490,6 +501,7 @@ function estimateTextWidth(str) {
 }
 
 function getNodeSize(node) {
+  if (node && node._overrideSize) return node._overrideSize;
   const textW = estimateTextWidth(node.label);
   const shape = NODE_TYPES[node.type]?.shape || 'rect';
   let padX = 28;
@@ -500,6 +512,59 @@ function getNodeSize(node) {
   const w = Math.max(92, Math.min(208, Math.round(textW + padX)));
   const h = shape === 'diamond' ? Math.max(48, Math.min(68, Math.round(w * 0.44))) : (shape === 'ellipse' ? 46 : 42);
   return { w, h };
+}
+
+/* --- Protein Complex / Factor Adhesion Helpers --- */
+function pruneComplexes(graph) {
+  if (!Array.isArray(graph.complexes)) { graph.complexes = []; return; }
+  const nodeIds = new Set((graph.nodes || []).map(n => n.id));
+  const claimed = new Set();
+  const clean = [];
+  for (const c of graph.complexes) {
+    const members = [];
+    for (const id of (c.memberIds || [])) {
+      if (nodeIds.has(id) && !claimed.has(id)) { claimed.add(id); members.push(id); }
+    }
+    if (members.length >= 2) {
+      clean.push({
+        id: c.id || uid('cpx'),
+        name: c.name || '',
+        memberIds: members,
+        orientation: c.orientation === 'vertical' ? 'vertical' : 'horizontal',
+        note: c.note || ''
+      });
+    }
+  }
+  graph.complexes = clean;
+}
+
+function getNodeComplex(graph, nodeId) {
+  return (graph.complexes || []).find(c => (c.memberIds || []).includes(nodeId)) || null;
+}
+
+function computeComplexDockGeometry(memberNodes, orientation = 'horizontal') {
+  const gap = -4; // Snug physical docking overlap to mimic protein-protein binding
+  const sizes = memberNodes.map(n => getNodeSize(n));
+  const offsets = new Map();
+  let innerW = 0, innerH = 0;
+  if (orientation === 'vertical') {
+    innerW = Math.max(...sizes.map(s => s.w));
+    innerH = sizes.reduce((a, s) => a + s.h, 0) + Math.max(0, sizes.length - 1) * gap;
+    let curY = -innerH / 2;
+    memberNodes.forEach((n, i) => {
+      offsets.set(n.id, { dx: 0, dy: Math.round(curY + sizes[i].h / 2) });
+      curY += sizes[i].h + gap;
+    });
+  } else {
+    innerW = sizes.reduce((a, s) => a + s.w, 0) + Math.max(0, sizes.length - 1) * gap;
+    innerH = Math.max(...sizes.map(s => s.h));
+    let curX = -innerW / 2;
+    memberNodes.forEach((n, i) => {
+      offsets.set(n.id, { dx: Math.round(curX + sizes[i].w / 2), dy: 0 });
+      curX += sizes[i].w + gap;
+    });
+  }
+  return { offsets, innerW, innerH, boxW: Math.round(innerW + 26), boxH: Math.round(innerH + 34) };
 }
 
 function rayPolygonDistance(ux, uy, pts) {
@@ -1080,6 +1145,61 @@ function runSingleComponentLayout(nodes, edges, mode) {
   return layoutForceComponent(nodes, edges);
 }
 
+function runLayoutWithComplexes(nodes, edges, mode, complexes = []) {
+  if (!nodes.length) return new Map();
+  const nodeMap = new Map(nodes.map(n => [n.id, n]));
+  const activeComplexes = [];
+  const memberToSuper = new Map();
+  for (const c of (complexes || [])) {
+    const members = (c.memberIds || []).map(id => nodeMap.get(id)).filter(Boolean);
+    if (members.length >= 2) {
+      const superId = `__cpx_${c.id}`;
+      const geom = computeComplexDockGeometry(members, c.orientation || 'horizontal');
+      const maxFocus = members.reduce((m, n) => Math.max(m, getNodeFocusLevel(n)), 0);
+      const superNode = {
+        id: superId,
+        label: c.name || members.map(m => m.label).join('–'),
+        type: 'protein',
+        focusLevel: maxFocus,
+        highlighted: maxFocus > 0,
+        _overrideSize: { w: geom.boxW, h: geom.boxH }
+      };
+      activeComplexes.push({ c, members, superId, superNode, geom });
+      for (const m of members) memberToSuper.set(m.id, superId);
+    }
+  }
+  if (!activeComplexes.length) return runSingleComponentLayout(nodes, edges, mode);
+
+  const macroNodes = [];
+  for (const n of nodes) if (!memberToSuper.has(n.id)) macroNodes.push(n);
+  for (const ac of activeComplexes) macroNodes.push(ac.superNode);
+
+  const macroEdges = [], seenEdge = new Set();
+  for (const e of edges) {
+    const su = memberToSuper.get(e.source) || e.source;
+    const sv = memberToSuper.get(e.target) || e.target;
+    if (su === sv) continue;
+    const k = `${su}->${sv}:${e.sourceEnd}:${e.targetEnd}`;
+    if (seenEdge.has(k)) continue;
+    seenEdge.add(k);
+    macroEdges.push({ ...e, source: su, target: sv });
+  }
+
+  const macroPos = runSingleComponentLayout(macroNodes, macroEdges, mode);
+  const out = new Map();
+  for (const n of nodes) {
+    if (!memberToSuper.has(n.id)) out.set(n.id, macroPos.get(n.id) || { x: 0, y: 0 });
+  }
+  for (const ac of activeComplexes) {
+    const cp = macroPos.get(ac.superId) || { x: 0, y: 0 };
+    for (const m of ac.members) {
+      const off = ac.geom.offsets.get(m.id) || { dx: 0, dy: 0 };
+      out.set(m.id, { x: Math.round(cp.x + off.dx), y: Math.round(cp.y + off.dy) });
+    }
+  }
+  return out;
+}
+
 function computeGroupBoxFromNodes(group, memberNodes, posMap) {
   const titleW = estimateTextWidth(group.title || '网络区块') + 76;
   const noteW = group.note ? estimateTextWidth(group.note) * 0.8 + 44 : 0;
@@ -1216,8 +1336,10 @@ function layoutMacroBlocks(blocks, macroEdges, macroMode) {
 }
 
 function computeGraphLayout(graph, overrideMode = null) {
+  pruneComplexes(graph);
   const groups = graph.groups || [];
   const groupEdges = graph.groupEdges || [];
+  const complexes = graph.complexes || [];
 
   // Two-level compound layout when network blocks exist!
   if (groups.length > 0) {
@@ -1233,7 +1355,7 @@ function computeGraphLayout(graph, overrideMode = null) {
       const maxFocus = mNodes.reduce((m, n) => Math.max(m, getNodeFocusLevel(n)), 0);
       const useFocusInGroup = (overrideMode === 'focus_centric' || graph.layoutMode === 'focus_centric') && maxFocus > 0;
       const gMode = useFocusInGroup ? 'focus_centric' : ((!g.layoutMode || g.layoutMode === 'auto') ? gAnalysis.recommended : g.layoutMode);
-      const internalPos = mNodes.length ? runSingleComponentLayout(mNodes, mEdges, gMode) : new Map();
+      const internalPos = mNodes.length ? runLayoutWithComplexes(mNodes, mEdges, gMode, complexes) : new Map();
       const box = computeGroupBoxFromNodes(g, mNodes, internalPos);
       groupData.set(g.id, { group: g, mNodes, box, internalMode: gMode });
       macroBlocks.push({ id: g.id, title: g.title, w: box.w, h: box.h, isGroup: true, focusLevel: maxFocus });
@@ -1243,12 +1365,19 @@ function computeGraphLayout(graph, overrideMode = null) {
     const ungroupedNodes = graph.nodes.filter(n => !n.groupId || !groupData.has(n.groupId));
     const ungroupedIds = new Set(ungroupedNodes.map(n => n.id));
     const ungroupedEdges = graph.edges.filter(e => ungroupedIds.has(e.source) && ungroupedIds.has(e.target));
-    const looseComps = findConnectedComponents(ungroupedNodes, ungroupedEdges);
+    const looseBindEdges = [...ungroupedEdges];
+    for (const c of complexes) {
+      const ms = (c.memberIds || []).filter(id => ungroupedIds.has(id));
+      for (let i = 1; i < ms.length; i++) looseBindEdges.push({ source: ms[0], target: ms[i], sourceEnd: 'none', targetEnd: 'none' });
+    }
+    const looseComps = findConnectedComponents(ungroupedNodes, looseBindEdges);
     const looseData = new Map();
     looseComps.forEach((comp, idx) => {
       const cId = `__loose_${idx}`;
-      const cAn = analyzeTopology(comp.nodes, comp.edges);
-      const cPos = runSingleComponentLayout(comp.nodes, comp.edges, cAn.recommended);
+      const cIds = new Set(comp.nodes.map(n => n.id));
+      const realEdges = ungroupedEdges.filter(e => cIds.has(e.source) && cIds.has(e.target));
+      const cAn = analyzeTopology(comp.nodes, realEdges);
+      const cPos = runLayoutWithComplexes(comp.nodes, realEdges, cAn.recommended, complexes);
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const n of comp.nodes) {
         const p = cPos.get(n.id), sz = getNodeSize(n);
@@ -1304,13 +1433,21 @@ function computeGraphLayout(graph, overrideMode = null) {
 
   // Global focus-centric layout keeps the highest-level focus factor strictly anchored at (0, 0)
   if (activeMode === 'focus_centric' && graph.nodes.some(n => getNodeFocusLevel(n) > 0)) {
-    const positions = layoutFocusCentricComponent(graph.nodes, graph.edges);
+    const positions = runLayoutWithComplexes(graph.nodes, graph.edges, 'focus_centric', complexes);
     return { positions, groupRects: new Map(), activeMode, analysis };
   }
 
-  const comps = findConnectedComponents(graph.nodes, graph.edges);
+  // Keep complex members in the same connected component even without explicit edges between them
+  const bindEdges = [...graph.edges];
+  for (const c of complexes) {
+    const ms = c.memberIds || [];
+    for (let i = 1; i < ms.length; i++) bindEdges.push({ source: ms[0], target: ms[i], sourceEnd: 'none', targetEnd: 'none' });
+  }
+  const comps = findConnectedComponents(graph.nodes, bindEdges);
   const compLayouts = comps.map(comp => {
-    const pos = runSingleComponentLayout(comp.nodes, comp.edges, activeMode);
+    const cIds = new Set(comp.nodes.map(n => n.id));
+    const realEdges = graph.edges.filter(e => cIds.has(e.source) && cIds.has(e.target));
+    const pos = runLayoutWithComplexes(comp.nodes, realEdges, activeMode, complexes);
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const n of comp.nodes) {
       const p = pos.get(n.id), sz = getNodeSize(n);
@@ -1467,7 +1604,7 @@ function findCleanLabelPos(geom, lw, lh, allNodes, placedLabels, hasUnknown) {
 }
 
 function buildGraphFromDsl(title, dslText) {
-  const graph = { version: 1, title, layoutMode: 'auto', monochrome: false, showEdgeLabels: true, nodes: [], edges: [], groups: [], groupEdges: [] };
+  const graph = { version: 1, title, layoutMode: 'auto', monochrome: false, showEdgeLabels: true, nodes: [], edges: [], groups: [], groupEdges: [], complexes: [] };
   applyDslToGraph(graph, dslText, true);
   const { positions, groupRects } = computeGraphLayout(graph);
   for (const n of graph.nodes) { const p = positions.get(n.id); if (p) { n.x = p.x; n.y = p.y; } }
@@ -1507,13 +1644,43 @@ function findOrCreateGroup(graph, title, color = null, note = '') {
 function applyDslToGraph(graph, dslText, replace = false, defaultGroupId = null) {
   if (!graph.groups) graph.groups = [];
   if (!graph.groupEdges) graph.groupEdges = [];
-  const oldPos = new Map(graph.nodes.map(n => [n.label.toLowerCase(), { x: n.x, y: n.y, pinned: n.pinned, note: n.note, italic: n.italic, geneInfo: n.geneInfo, highlighted: !!n.highlighted }]));
-  if (replace) { graph.nodes = []; graph.edges = []; graph.groups = []; graph.groupEdges = []; }
+  if (!graph.complexes) graph.complexes = [];
+  const oldPos = new Map(graph.nodes.map(n => [n.label.toLowerCase(), { x: n.x, y: n.y, pinned: n.pinned, note: n.note, italic: n.italic, geneInfo: n.geneInfo, highlighted: !!n.highlighted, focusLevel: getNodeFocusLevel(n) }]));
+  if (replace) { graph.nodes = []; graph.edges = []; graph.groups = []; graph.groupEdges = []; graph.complexes = []; }
   let addedNodes = 0, addedEdges = 0, currentGroupId = defaultGroupId || null, inGroupEdgeMode = false;
 
   for (const raw of dslText.split(/\r?\n/)) {
     const norm = normalizeLine(raw);
     if (!norm || norm.startsWith('#') || norm.startsWith('//')) continue;
+
+    const cpxM = norm.match(/^@(?:复合体|互作|complex)\s+(.+)$/i);
+    if (cpxM) {
+      let rest = cpxM[1].trim(), cName = '', ori = 'horizontal', membersStr = rest;
+      const cIdx = rest.indexOf(':');
+      if (cIdx > 0) { cName = rest.slice(0, cIdx).trim(); membersStr = rest.slice(cIdx + 1).trim(); }
+      if (/\[vertical\]|\[竖排\]|\[纵向\]/i.test(cName)) { ori = 'vertical'; cName = cName.replace(/\[(vertical|竖排|纵向)\]/gi, '').trim(); }
+      const rawMembers = membersStr.split(/\s*\+\s*|\s*,\s*|\s*、\s*/).map(s => s.trim()).filter(Boolean);
+      const memberNodes = [];
+      for (const rm of rawMembers) {
+        let lbl = rm, explicitType = null;
+        const tm = rm.match(/^(.*?)\[([^\]]+)\]\s*$/);
+        if (tm) { lbl = tm[1].trim(); explicitType = TYPE_ALIAS[tm[2].trim().toLowerCase()] || null; }
+        if (!lbl) continue;
+        // Match existing node in currentGroupId first, or any existing node
+        let nd = graph.nodes.find(x => x.label.toLowerCase() === lbl.toLowerCase() && (x.groupId || null) === (currentGroupId || null))
+          || graph.nodes.find(x => x.label.toLowerCase() === lbl.toLowerCase());
+        if (!nd) { nd = findOrCreateNode(graph, lbl, explicitType, '', currentGroupId); addedNodes++; }
+        if (!memberNodes.some(x => x.id === nd.id)) memberNodes.push(nd);
+      }
+      if (memberNodes.length >= 2) {
+        const targetGid = memberNodes[0].groupId || null;
+        memberNodes.forEach(m => { m.groupId = targetGid; });
+        const mIds = memberNodes.map(m => m.id);
+        graph.complexes = graph.complexes.filter(c => !c.memberIds.some(id => mIds.includes(id)));
+        graph.complexes.push({ id: uid('cpx'), name: cName || memberNodes.map(m => m.label).join('–'), memberIds: mIds, orientation: ori, note: '' });
+      }
+      continue;
+    }
 
     if (/^@(区块关系|模块关系|group-?edges?)/i.test(norm)) {
       inGroupEdgeMode = true; currentGroupId = null; continue;
@@ -1968,6 +2135,23 @@ class PlantPathView extends TextFileView {
               <div data-role="groupEdgesList"></div>
             </div>
 
+            <div class="ppath-card">
+              <div class="ppath-card-title">
+                <span>🧩 蛋白复合体 (<span data-role="countComplexes">0</span>)</span>
+                <span class="ppath-card-sub">粘合互作因子</span>
+              </div>
+              <div class="ppath-field-row" style="margin-bottom:5px;">
+                <select class="ppath-select" data-role="cpxNodeA"></select>
+                <span style="font-weight:800;color:#7c5ce0;align-self:center;padding:0 2px;">+</span>
+                <select class="ppath-select" data-role="cpxNodeB"></select>
+              </div>
+              <div class="ppath-field-row" style="margin-bottom:6px;">
+                <input type="text" class="ppath-input" data-role="cpxName" placeholder="复合体名（可选，如 COP1–SPA1）" />
+                <button class="ppath-btn ppath-btn-primary" data-role="btnCreateComplex" style="flex-shrink:0;">🔗 粘合</button>
+              </div>
+              <div data-role="complexesList"></div>
+            </div>
+
             <input type="text" class="ppath-input" data-role="listSearch" placeholder="🔍 搜索基因、因子或文献备注..." />
             <div class="ppath-card">
               <div class="ppath-card-title">
@@ -2018,6 +2202,7 @@ class PlantPathView extends TextFileView {
           <svg class="ppath-svg" data-role="svg" xmlns="http://www.w3.org/2000/svg">
             <g data-role="viewport">
               <g data-role="layerGroups"></g>
+              <g data-role="layerComplexes"></g>
               <g data-role="layerEdges"></g>
               <g data-role="layerNodes"></g>
               <g data-role="layerGroupEdges"></g>
@@ -2409,10 +2594,11 @@ class PlantPathView extends TextFileView {
 
   renderSVG() {
     this.hideTooltip();
-    const groupsLayer = this.q('layerGroups'), groupEdgesLayer = this.q('layerGroupEdges');
+    const groupsLayer = this.q('layerGroups'), complexesLayer = this.q('layerComplexes'), groupEdgesLayer = this.q('layerGroupEdges');
     const edgesLayer = this.q('layerEdges'), nodesLayer = this.q('layerNodes');
     if (!edgesLayer || !nodesLayer) return;
     if (groupsLayer) groupsLayer.innerHTML = '';
+    if (complexesLayer) complexesLayer.innerHTML = '';
     if (groupEdgesLayer) groupEdgesLayer.innerHTML = '';
     edgesLayer.innerHTML = ''; nodesLayer.innerHTML = '';
 
@@ -2495,6 +2681,54 @@ class PlantPathView extends TextFileView {
 
       gg.addEventListener('pointerdown', ev => this.onGroupPointerDown(ev, grp));
       if (groupsLayer) groupsLayer.appendChild(gg);
+    }
+
+    // 1.5 Render Protein Complexes (glued interacting factor capsules)
+    if (complexesLayer) {
+      for (const cpx of (this.graph.complexes || [])) {
+        const members = (cpx.memberIds || []).map(id => nodeMap.get(id)).filter(m => m && !hiddenNodeIds.has(m.id));
+        if (members.length < 2) continue;
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const m of members) {
+          const sz = getNodeSize(m);
+          minX = Math.min(minX, m.x - sz.w / 2); maxX = Math.max(maxX, m.x + sz.w / 2);
+          minY = Math.min(minY, m.y - sz.h / 2); maxY = Math.max(maxY, m.y + sz.h / 2);
+        }
+        const padX = 11, padTop = 19, padBot = 9;
+        const x = minX - padX, y = minY - padTop, w = (maxX - minX) + padX * 2, h = (maxY - minY) + padTop + padBot;
+        const cpxDimmed = focusActive && !members.some(m => highlightedIds.has(m.id));
+        const isSel = this.selectedType === 'complex' && this.selectedId === cpx.id;
+        const fill = mono ? (dark ? 'rgba(180,194,185,0.10)' : 'rgba(38,48,41,0.05)') : (dark ? 'rgba(139,92,246,0.15)' : 'rgba(124,92,224,0.09)');
+        const stroke = mono ? (dark ? '#a9bab0' : '#4a5a50') : (dark ? '#a78bfa' : '#7c5ce0');
+        const pillFill = mono ? (dark ? '#233028' : '#eef2ef') : (dark ? '#2b2048' : '#f3effd');
+
+        const cg = svgEl('g', {
+          class: 'ppath-svg-complex' + (isSel ? ' ppath-selected' : '') + (cpxDimmed ? ' ppath-dimmed' : ''),
+          ...(cpxDimmed ? { opacity: '0.22' } : {})
+        });
+        cg.appendChild(svgEl('rect', {
+          class: 'ppath-complex-shell', x: x.toFixed(2), y: y.toFixed(2), width: w.toFixed(2), height: h.toFixed(2),
+          rx: 20, ry: 20, fill, stroke, 'stroke-width': isSel ? 2.6 : 1.9
+        }));
+        for (let i = 0; i < members.length - 1; i++) {
+          const a = members[i], b = members[i + 1];
+          const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+          cg.appendChild(svgEl('circle', { cx: mx.toFixed(2), cy: my.toFixed(2), r: 6.5, fill: stroke, opacity: 0.24, 'pointer-events': 'none' }));
+        }
+        const titleTxt = `🧩 ${cpx.name || members.map(m => m.label).join('–')}`;
+        const pillW = Math.min(w + 26, Math.max(76, estimateTextWidth(titleTxt) * 0.8 + 16));
+        const cx = x + w / 2;
+        cg.appendChild(svgEl('rect', {
+          x: (cx - pillW / 2).toFixed(2), y: (y - 9.5).toFixed(2), width: pillW.toFixed(2), height: 18,
+          rx: 9, ry: 9, fill: pillFill, stroke, 'stroke-width': 1.2
+        }));
+        cg.appendChild(svgEl('text', {
+          x: cx.toFixed(2), y: (y + 3).toFixed(2), 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': 700, fill: stroke, 'pointer-events': 'none'
+        }, titleTxt));
+
+        cg.addEventListener('pointerdown', ev => this.onComplexPointerDown(ev, cpx));
+        complexesLayer.appendChild(cg);
+      }
     }
 
     // 2. Render Node-to-Node Edges (skip edges whose endpoints are hidden inside a collapsed block)
@@ -2709,12 +2943,28 @@ class PlantPathView extends TextFileView {
     this._bindDragWindow();
   }
 
+  onComplexPointerDown(ev, cpx) {
+    if (ev.button !== 0) return;
+    ev.stopPropagation();
+    const startW = this.clientToWorld(ev.clientX, ev.clientY);
+    const nodeMap = new Map(this.graph.nodes.map(n => [n.id, n]));
+    const members = (cpx.memberIds || []).map(id => nodeMap.get(id)).filter(Boolean).map(n => ({ n, ox: n.x - startW.x, oy: n.y - startW.y }));
+    this.dragState = { kind: 'complex', cpx, members, sx: ev.clientX, sy: ev.clientY, moved: false };
+    this._bindDragWindow();
+  }
+
   onNodePointerDown(ev, node) {
     if (ev.button !== 0) return;
     ev.stopPropagation();
     if (this.connectMode || ev.shiftKey) { this.startEdgeDrag(ev, node); return; }
     const startW = this.clientToWorld(ev.clientX, ev.clientY);
-    this.dragState = { kind: 'node', node, sx: ev.clientX, sy: ev.clientY, ox: node.x - startW.x, oy: node.y - startW.y, moved: false };
+    const cpx = getNodeComplex(this.graph, node.id);
+    let complexMembers = null;
+    if (cpx) {
+      const nodeMap = new Map(this.graph.nodes.map(n => [n.id, n]));
+      complexMembers = (cpx.memberIds || []).map(id => nodeMap.get(id)).filter(Boolean).map(n => ({ n, ox: n.x - startW.x, oy: n.y - startW.y }));
+    }
+    this.dragState = { kind: 'node', node, complexMembers, sx: ev.clientX, sy: ev.clientY, ox: node.x - startW.x, oy: node.y - startW.y, moved: false };
     this._bindDragWindow();
   }
 
@@ -2756,7 +3006,18 @@ class PlantPathView extends TextFileView {
       if (Math.hypot(ev.clientX - ds.sx, ev.clientY - ds.sy) > 4) ds.moved = true;
       if (ds.moved) {
         const w = this.clientToWorld(ev.clientX, ev.clientY);
-        ds.node.x = Math.round(w.x + ds.ox); ds.node.y = Math.round(w.y + ds.oy); ds.node.pinned = true;
+        if (ds.complexMembers && ds.complexMembers.length >= 2) {
+          for (const m of ds.complexMembers) { m.n.x = Math.round(w.x + m.ox); m.n.y = Math.round(w.y + m.oy); m.n.pinned = true; }
+        } else {
+          ds.node.x = Math.round(w.x + ds.ox); ds.node.y = Math.round(w.y + ds.oy); ds.node.pinned = true;
+        }
+        this.renderSVG();
+      }
+    } else if (ds.kind === 'complex') {
+      if (Math.hypot(ev.clientX - ds.sx, ev.clientY - ds.sy) > 4) ds.moved = true;
+      if (ds.moved) {
+        const w = this.clientToWorld(ev.clientX, ev.clientY);
+        for (const m of ds.members) { m.n.x = Math.round(w.x + m.ox); m.n.y = Math.round(w.y + m.oy); m.n.pinned = true; }
         this.renderSVG();
       }
     } else if (ds.kind === 'group') {
@@ -2783,6 +3044,9 @@ class PlantPathView extends TextFileView {
     if (!ds) return;
     if (ds.kind === 'pan' && !ds.moved) {
       this.closeInspector();
+    } else if (ds.kind === 'complex') {
+      if (ds.moved) { this.commitChange(); this.showToast(`已整体移动复合体「${ds.cpx.name}」`); }
+      else this.selectItem('complex', ds.cpx.id);
     } else if (ds.kind === 'group') {
       if (ds.moved) { this.commitChange(); this.showToast(`已整体移动区块「${ds.grp.title}」`); }
       else this.selectItem('group', ds.grp.id);
@@ -2949,6 +3213,35 @@ class PlantPathView extends TextFileView {
           ${gi.subcellular_tags?.length ? `<div style="margin-top:3px;">${gi.subcellular_tags.slice(0, 4).map(t => `<span class="ppath-at-badge">${escapeHtml(formatSubcellTag(t))}</span>`).join('')}</div>` : ''}
         </div>` : '';
       const lv = getNodeFocusLevel(n);
+      const myCpx = getNodeComplex(this.graph, n.id);
+      const otherCandidates = this.graph.nodes.filter(x => x.id !== n.id && (!myCpx || !myCpx.memberIds.includes(x.id)));
+      const cpxCandOpts = otherCandidates.map(x => `<option value="${x.id}">${escapeHtml(x.label)}${x.groupId && gMap.has(x.groupId) ? ` (${escapeHtml(gMap.get(x.groupId).title)})` : ''}</option>`).join('');
+      const complexCardHtml = myCpx ? `
+        <div class="ppath-mini-gene-card" style="border-color:#7c5ce0;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;margin-bottom:4px;">
+            <strong style="color:#7c5ce0;">🧩 复合体：${escapeHtml(myCpx.name)}</strong>
+            <div style="display:flex;gap:4px;">
+              <button class="ppath-btn" data-ins="cpxEdit" style="height:22px !important;min-height:22px !important;font-size:10px !important;padding:0 6px !important;">编辑</button>
+              <button class="ppath-btn" data-ins="cpxOrient" style="height:22px !important;min-height:22px !important;font-size:10px !important;padding:0 6px !important;" title="切换横向/纵向粘合">${myCpx.orientation === 'vertical' ? '↕ 竖排' : '⇄ 横排'}</button>
+            </div>
+          </div>
+          <div style="font-size:11px;color:var(--pp-text-secondary);margin-bottom:5px;">成员：${myCpx.memberIds.map(id => escapeHtml(nodeMap.get(id)?.label || '?')).join(' + ')}</div>
+          ${otherCandidates.length ? `<div style="display:flex;gap:4px;margin-bottom:5px;">
+            <select class="ppath-select" data-ins="cpxAddSel" style="flex:1;height:25px !important;font-size:11px !important;">${cpxCandOpts}</select>
+            <button class="ppath-btn ppath-btn-primary" data-ins="cpxAddBtn" style="height:25px !important;min-height:25px !important;font-size:10.5px !important;padding:0 7px !important;">+ 粘入</button>
+          </div>` : ''}
+          <div style="display:flex;gap:5px;">
+            <button class="ppath-btn" data-ins="cpxLeave" style="flex:1;height:23px !important;min-height:23px !important;font-size:10.5px !important;">移出当前因子</button>
+            <button class="ppath-btn ppath-btn-danger" data-ins="cpxDissolve" style="flex:1;height:23px !important;min-height:23px !important;font-size:10.5px !important;">🔓 解散复合体</button>
+          </div>
+        </div>` : (otherCandidates.length ? `
+        <div class="ppath-mini-gene-card" style="border-color:rgba(124,92,224,0.45);">
+          <div style="font-weight:700;color:#7c5ce0;margin-bottom:4px;">🧩 粘合为蛋白复合体（模拟物理互作）</div>
+          <div style="display:flex;gap:4px;">
+            <select class="ppath-select" data-ins="cpxGlueSel" style="flex:1;height:25px !important;font-size:11px !important;">${cpxCandOpts}</select>
+            <button class="ppath-btn ppath-btn-primary" data-ins="cpxGlueBtn" style="height:25px !important;min-height:25px !important;font-size:10.5px !important;padding:0 8px !important;">🔗 粘合</button>
+          </div>
+        </div>` : '');
       box.innerHTML = `
         <div class="ppath-inspector-head"><div class="ppath-inspector-title">🧬 编辑调控因子</div><button class="ppath-mini-del" data-ins="close">✕</button></div>
         <div class="ppath-field-col" style="margin-bottom:8px;">
@@ -2960,6 +3253,7 @@ class PlantPathView extends TextFileView {
             <button type="button" class="ppath-seg-btn ${lv === 3 ? 'ppath-active' : ''}" data-flv="3" style="${lv === 3 ? 'background:#dc2626 !important;' : ''}">★★★ 主核</button>
           </div>
         </div>
+        ${complexCardHtml}
         ${dupCardHtml}
         ${bridgeCardHtml}
         ${geneMiniCard}
@@ -3005,6 +3299,22 @@ class PlantPathView extends TextFileView {
       });
       const splitBtn = iq('splitBridge');
       if (splitBtn) splitBtn.onclick = () => this.splitBridgeNode(n);
+      if (iq('cpxGlueBtn')) iq('cpxGlueBtn').onclick = () => {
+        const tid = iq('cpxGlueSel')?.value;
+        if (tid) this.glueNodesIntoComplex([n.id, tid]);
+      };
+      if (iq('cpxAddBtn')) iq('cpxAddBtn').onclick = () => {
+        const tid = iq('cpxAddSel')?.value;
+        if (tid && myCpx) this.glueNodesIntoComplex([...myCpx.memberIds, tid], myCpx.name, myCpx.orientation);
+      };
+      if (iq('cpxEdit') && myCpx) iq('cpxEdit').onclick = () => this.selectItem('complex', myCpx.id);
+      if (iq('cpxOrient') && myCpx) iq('cpxOrient').onclick = () => {
+        myCpx.orientation = myCpx.orientation === 'vertical' ? 'horizontal' : 'vertical';
+        this.commitChange(); this.syncSideViews(); this.renderInspector();
+        this.runAutoLayout({ respectPinned: false, animate: true, fitAfter: true, notifySwitch: false });
+      };
+      if (iq('cpxLeave') && myCpx) iq('cpxLeave').onclick = () => this.removeNodeFromComplex(myCpx.id, n.id);
+      if (iq('cpxDissolve') && myCpx) iq('cpxDissolve').onclick = () => this.dissolveComplex(myCpx.id);
       iq('save').onclick = () => {
         const lbl = iq('label').value.trim(); if (!lbl) return;
         const prevGid = n.groupId || '';
@@ -3150,7 +3460,117 @@ class PlantPathView extends TextFileView {
         this.closeInspector(); this.commitChange(); this.syncSideViews();
         this.runAutoLayout({ respectPinned: true, animate: true, fitAfter: true, notifySwitch: false });
       };
+    } else if (this.selectedType === 'complex') {
+      const cpx = (this.graph.complexes || []).find(x => x.id === this.selectedId);
+      if (!cpx) { this.closeInspector(); return; }
+      const nodeMap = new Map(this.graph.nodes.map(x => [x.id, x]));
+      const members = (cpx.memberIds || []).map(id => nodeMap.get(id)).filter(Boolean);
+      const others = this.graph.nodes.filter(x => !cpx.memberIds.includes(x.id));
+      const memberRows = members.map(m => `
+        <div class="ppath-list-item" style="margin-bottom:3px;">
+          <span class="ppath-item-main" style="font-weight:600;">${escapeHtml(m.label)}</span>
+          <button class="ppath-mini-del" data-cpx-rm="${m.id}" title="移出复合体">✕</button>
+        </div>`).join('');
+      const addOpts = others.map(x => `<option value="${x.id}">${escapeHtml(x.label)}</option>`).join('');
+      box.innerHTML = `
+        <div class="ppath-inspector-head"><div class="ppath-inspector-title">🧩 编辑蛋白复合体</div><button class="ppath-mini-del" data-ins="close">✕</button></div>
+        <div class="ppath-field-col" style="margin-bottom:7px;"><label class="ppath-field-label">复合体名称</label><input type="text" class="ppath-input" data-ins="name" value="${escapeHtml(cpx.name || '')}" placeholder="如 COP1–SPA1 复合体" /></div>
+        <div class="ppath-field-col" style="margin-bottom:7px;">
+          <label class="ppath-field-label">粘合排布方向</label>
+          <select class="ppath-select" data-ins="ori">
+            <option value="horizontal" ${cpx.orientation !== 'vertical' ? 'selected' : ''}>⇄ 横向紧贴并排</option>
+            <option value="vertical" ${cpx.orientation === 'vertical' ? 'selected' : ''}>↕ 纵向紧贴叠放</option>
+          </select>
+        </div>
+        <div class="ppath-field-col" style="margin-bottom:7px;">
+          <label class="ppath-field-label">复合体成员 (${members.length})</label>
+          <div>${memberRows}</div>
+          ${others.length ? `<div style="display:flex;gap:4px;margin-top:5px;">
+            <select class="ppath-select" data-ins="addSel" style="flex:1;">${addOpts}</select>
+            <button class="ppath-btn ppath-btn-primary" data-ins="addBtn" style="flex-shrink:0;">+ 粘入</button>
+          </div>` : ''}
+        </div>
+        <div class="ppath-field-col" style="margin-bottom:8px;"><label class="ppath-field-label">互作机制备注</label><textarea class="ppath-textarea" data-ins="note" rows="2" placeholder="如 E3 泛素连接酶复合体、Co-IP/Y2H 验证...">${escapeHtml(cpx.note || '')}</textarea></div>
+        <div class="ppath-field-row" style="margin-bottom:0;">
+          <button class="ppath-btn ppath-btn-primary" data-ins="save" style="flex:1;">保存修改</button>
+          <button class="ppath-btn ppath-btn-danger" data-ins="dissolve">🔓 解散</button>
+        </div>`;
+      box.classList.add('ppath-open');
+      const iq = r => box.querySelector(`[data-ins="${r}"]`);
+      iq('close').onclick = () => this.closeInspector();
+      box.querySelectorAll('[data-cpx-rm]').forEach(btn => {
+        btn.onclick = () => this.removeNodeFromComplex(cpx.id, btn.dataset.cpxRm);
+      });
+      if (iq('addBtn')) iq('addBtn').onclick = () => {
+        const tid = iq('addSel')?.value;
+        if (tid) this.glueNodesIntoComplex([...cpx.memberIds, tid], iq('name').value.trim() || cpx.name, iq('ori').value);
+      };
+      iq('save').onclick = () => {
+        cpx.name = iq('name').value.trim() || members.map(m => m.label).join('–');
+        cpx.orientation = iq('ori').value === 'vertical' ? 'vertical' : 'horizontal';
+        cpx.note = iq('note').value.trim();
+        this.commitChange(); this.syncSideViews(); this.renderInspector();
+        this.runAutoLayout({ respectPinned: false, animate: true, fitAfter: true, notifySwitch: false });
+        this.showToast(`已更新复合体「${cpx.name}」`);
+      };
+      iq('dissolve').onclick = () => this.dissolveComplex(cpx.id);
     }
+  }
+
+  glueNodesIntoComplex(nodeIds, customName = '', orientation = 'horizontal') {
+    if (!Array.isArray(this.graph.complexes)) this.graph.complexes = [];
+    const nodeMap = new Map(this.graph.nodes.map(n => [n.id, n]));
+    const uniqueIds = [];
+    for (const id of nodeIds) {
+      if (nodeMap.has(id) && !uniqueIds.includes(id)) uniqueIds.push(id);
+    }
+    if (uniqueIds.length < 2) { this.showToast('请至少选择 2 个不同的因子进行粘合'); return null; }
+
+    const existing = this.graph.complexes.filter(c => c.memberIds.some(id => uniqueIds.includes(id)));
+    const mergedIds = [...uniqueIds];
+    for (const ec of existing) {
+      for (const id of ec.memberIds) if (nodeMap.has(id) && !mergedIds.includes(id)) mergedIds.push(id);
+    }
+    const targetGroupId = nodeMap.get(mergedIds[0]).groupId || null;
+    for (const id of mergedIds) { nodeMap.get(id).groupId = targetGroupId; nodeMap.get(id).pinned = false; }
+
+    const reuseId = existing[0]?.id || uid('cpx');
+    const reuseOri = orientation || existing[0]?.orientation || 'horizontal';
+    const defaultName = mergedIds.map(id => nodeMap.get(id).label).join('–');
+    const finalName = (customName || '').trim() || (existing.length === 1 && existing[0].name && mergedIds.length === existing[0].memberIds.length ? existing[0].name : defaultName);
+
+    this.graph.complexes = this.graph.complexes.filter(c => !existing.includes(c));
+    const cpx = { id: reuseId, name: finalName, memberIds: mergedIds, orientation: reuseOri, note: existing[0]?.note || '' };
+    this.graph.complexes.push(cpx);
+    pruneComplexes(this.graph);
+    this.selectedType = 'complex'; this.selectedId = cpx.id;
+    this.commitChange(); this.syncSideViews(); this.renderInspector();
+    this.runAutoLayout({ respectPinned: false, animate: true, fitAfter: true, notifySwitch: false });
+    this.showToast(`🧩 已粘合复合体「${cpx.name}」（${mergedIds.length} 个因子整体联动）`);
+    return cpx;
+  }
+
+  removeNodeFromComplex(complexId, nodeId) {
+    const cpx = (this.graph.complexes || []).find(c => c.id === complexId);
+    if (!cpx) return;
+    cpx.memberIds = cpx.memberIds.filter(id => id !== nodeId);
+    pruneComplexes(this.graph);
+    const stillExists = (this.graph.complexes || []).some(c => c.id === complexId);
+    if (!stillExists && this.selectedType === 'complex' && this.selectedId === complexId) this.closeInspector();
+    this.commitChange(); this.syncSideViews(); this.renderInspector();
+    this.runAutoLayout({ respectPinned: false, animate: true, fitAfter: true, notifySwitch: false });
+    this.showToast(stillExists ? '已将该因子移出复合体' : '剩余成员不足 2 个，复合体已自动解散');
+  }
+
+  dissolveComplex(complexId) {
+    const cpx = (this.graph.complexes || []).find(c => c.id === complexId);
+    if (!cpx) return;
+    const name = cpx.name;
+    this.graph.complexes = (this.graph.complexes || []).filter(c => c.id !== complexId);
+    if (this.selectedType === 'complex' && this.selectedId === complexId) this.closeInspector();
+    this.commitChange(); this.syncSideViews(); this.renderInspector();
+    this.runAutoLayout({ respectPinned: false, animate: true, fitAfter: true, notifySwitch: false });
+    this.showToast(`🔓 已解散复合体「${name}」`);
   }
 
   renderManageLists() {
@@ -3206,6 +3626,31 @@ class PlantPathView extends TextFileView {
           this.commitChange(); this.syncSideViews(); this.runAutoLayout({ respectPinned: true, animate: true, fitAfter: true, notifySwitch: false });
         };
         geBox.appendChild(div);
+      }
+    }
+
+    // Protein Complexes list & quick glue dropdowns
+    if (this.q('countComplexes')) {
+      pruneComplexes(this.graph);
+      const complexes = this.graph.complexes || [];
+      this.q('countComplexes').textContent = complexes.length;
+      const nOpts = this.graph.nodes.map(n => `<option value="${n.id}">${escapeHtml(n.label)}</option>`).join('');
+      const prevA = this.q('cpxNodeA').value, prevB = this.q('cpxNodeB').value;
+      this.q('cpxNodeA').innerHTML = nOpts || '<option value="">无因子</option>';
+      this.q('cpxNodeB').innerHTML = nOpts || '<option value="">无因子</option>';
+      if (nodeMap.has(prevA)) this.q('cpxNodeA').value = prevA;
+      if (nodeMap.has(prevB)) this.q('cpxNodeB').value = prevB;
+      else if (this.graph.nodes.length >= 2) this.q('cpxNodeB').value = this.graph.nodes[1].id;
+
+      const cBox = this.q('complexesList'); cBox.innerHTML = '';
+      for (const c of complexes) {
+        const mNames = c.memberIds.map(id => nodeMap.get(id)?.label || '?').join(' + ');
+        const div = document.createElement('div');
+        div.className = 'ppath-list-item' + (this.selectedType === 'complex' && this.selectedId === c.id ? ' ppath-selected' : '');
+        div.innerHTML = `<span class="ppath-item-dot" style="background:#7c5ce0"></span><span class="ppath-item-main" style="font-weight:700;">🧩 ${escapeHtml(c.name)} <small style="font-weight:400;color:var(--pp-text-muted)">(${escapeHtml(mNames)})</small></span><button class="ppath-mini-del" title="解散复合体">✕</button>`;
+        div.onclick = () => this.selectItem('complex', c.id);
+        div.querySelector('.ppath-mini-del').onclick = ev => { ev.stopPropagation(); this.dissolveComplex(c.id); };
+        cBox.appendChild(div);
       }
     }
 
@@ -3327,6 +3772,7 @@ class PlantPathView extends TextFileView {
     const unkCol = this.graph.monochrome ? titleCol : (dark ? '#f0b44c' : '#b7791f');
     const stripPorts = s => (s || '').replace(/<circle class="ppath-(?:connect|group)-port"[^>]*><\/circle>/g, '').replace(/<circle class="ppath-(?:connect|group)-port"[^>]*\/>/g, '');
     const groupsM = stripPorts(this.q('layerGroups')?.innerHTML);
+    const complexesM = this.q('layerComplexes')?.innerHTML || '';
     const edgesM = this.q('layerEdges').innerHTML;
     const nodesM = stripPorts(this.q('layerNodes').innerHTML);
     const gEdgesM = this.q('layerGroupEdges')?.innerHTML || '';
@@ -3335,7 +3781,7 @@ class PlantPathView extends TextFileView {
 <svg xmlns="http://www.w3.org/2000/svg" width="${vbW}" height="${vbH}" viewBox="${vbX} ${vbY} ${vbW} ${vbH}">
   <rect x="${vbX}" y="${vbY}" width="${vbW}" height="${vbH}" fill="${bg}"/>
   <text x="${vbX + 20}" y="${vbY + 26}" font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="700" fill="${titleCol}">${escapeXml(this.getDisplayText())}</text>
-  <g font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif">${groupsM}${edgesM}${nodesM}${gEdgesM}</g>
+  <g font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif">${groupsM}${complexesM}${edgesM}${nodesM}${gEdgesM}</g>
   <g font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" fill="${subCol}">
     <line x1="${lx}" y1="${ly}" x2="${lx + 24}" y2="${ly}" stroke="${proCol}" stroke-width="2"/><path d="M ${lx+31} ${ly} L ${lx+21} ${ly-4} L ${lx+23.5} ${ly} L ${lx+21} ${ly+4} Z" fill="${proCol}"/><text x="${lx+37}" y="${ly+3.8}">直接促进</text>
     <line x1="${lx+95}" y1="${ly}" x2="${lx+121}" y2="${ly}" stroke="${inhCol}" stroke-width="2"/><line x1="${lx+121}" y1="${ly-5}" x2="${lx+121}" y2="${ly+5}" stroke="${inhCol}" stroke-width="2.4" stroke-linecap="round"/><text x="${lx+128}" y="${ly+3.8}">直接抑制</text>
@@ -3616,6 +4062,13 @@ class PlantPathView extends TextFileView {
       this.runAutoLayout({ respectPinned: true, animate: true, fitAfter: true, notifySwitch: false });
       this.selectItem('groupEdge', ge.id);
       this.showToast('已添加区块间整体关系并自动优化排版');
+    };
+    if (this.q('btnCreateComplex')) this.q('btnCreateComplex').onclick = () => {
+      const a = this.q('cpxNodeA').value, b = this.q('cpxNodeB').value;
+      const name = this.q('cpxName').value.trim();
+      if (!a || !b || a === b) { this.showToast('请选择两个不同的因子进行粘合'); return; }
+      const c = this.glueNodesIntoComplex([a, b], name);
+      if (c) this.q('cpxName').value = '';
     };
     this.q('listSearch').oninput = () => this.renderManageLists();
 
