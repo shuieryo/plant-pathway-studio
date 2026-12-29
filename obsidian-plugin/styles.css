@@ -29,8 +29,8 @@
   --pp-unknown-line: #6d7c74;
   --pp-shadow-sm: 0 1px 3px rgba(20, 40, 26, 0.08);
   --pp-shadow-md: 0 8px 24px rgba(20, 40, 26, 0.14);
-  --pp-font-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
-  --pp-font-mono: var(--font-monospace, "JetBrains Mono", Consolas, monospace);
+  --pp-font-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Microsoft YaHei", sans-serif);
+  --pp-font-mono: var(--font-monospace, "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", Consolas, monospace);
 
   position: relative;
   display: flex;
@@ -986,7 +986,7 @@ body.theme-dark .ppath-toast, .ppath-dark .ppath-toast {
   padding: 7px 12px;
   background: var(--background-secondary, #f2f6f3);
   border-bottom: 1px solid var(--background-modifier-border, #e2ebe5);
-  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: -apple-system, "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Microsoft YaHei", sans-serif;
 }
 
 .theme-dark .ppath-embed-header {

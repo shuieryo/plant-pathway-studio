@@ -2,7 +2,7 @@
 'use strict';
 
 const obsidian = require('obsidian');
-const { Plugin, TextFileView, Notice, TFile, normalizePath } = obsidian;
+const { Plugin, TextFileView, Notice, TFile, normalizePath, PluginSettingTab, Setting } = obsidian;
 
 /* ============================================================================
  * src/core/taxonomy.js
@@ -2404,7 +2404,7 @@ function renderGraphToDetachedSVG(graph, { dark = false, title = '' } = {}) {
     viewBox: `${Math.round(x0)} ${Math.round(y0)} ${vbW} ${vbH}`,
     width: '100%',
     height: '100%',
-    style: 'display:block;max-height:460px;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;'
+    style: 'display:block;max-height:460px;font-family:-apple-system,"PingFang SC","Noto Sans CJK SC","Source Han Sans SC","WenQuanYi Micro Hei","Microsoft YaHei",sans-serif;'
   });
   if (title) svg.setAttribute('aria-label', title);
   svg.appendChild(rootG);
@@ -2413,11 +2413,56 @@ function renderGraphToDetachedSVG(graph, { dark = false, title = '' } = {}) {
 
 /* ============================================================================
  * src/integrations/atgene.js
- * AtGeneAtlas Local Arabidopsis Database Client (Root + Leaf + Flower scPlantDB)
+ * AtGeneAtlas Arabidopsis Database Client (Cross-Platform: Linux / macOS / Windows)
  * ============================================================================ */
 
-const AT_API_BASE = 'http://127.0.0.1:8765';
-const AT_HUB_DIR = 'C:\\Users\\李煊\\.gemini\\antigravity\\scratch\\arabidopsis_gene_hub';
+const AT_API_STORAGE_KEY = 'plant_pathway_at_api_base';
+let AT_API_BASE = (function () {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = (localStorage.getItem(AT_API_STORAGE_KEY) || '').trim().replace(/\/+$/, '');
+      if (saved) return saved;
+    }
+  } catch (_e) { /* ignore storage restrictions */ }
+  return 'http://127.0.0.1:8765';
+})();
+
+function getAtApiBase() {
+  return AT_API_BASE;
+}
+
+function setAtApiBase(url, persistLocal = false) {
+  const clean = String(url || '').trim().replace(/\/+$/, '') || 'http://127.0.0.1:8765';
+  AT_API_BASE = clean;
+  if (persistLocal) {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(AT_API_STORAGE_KEY, clean);
+    } catch (_e) { /* ignore */ }
+  }
+  return AT_API_BASE;
+}
+
+function detectClientPlatform() {
+  try {
+    if (typeof process !== 'undefined' && process && process.platform) {
+      if (process.platform === 'linux') return 'linux';
+      if (process.platform === 'darwin') return 'mac';
+      if (process.platform === 'win32') return 'win';
+    }
+  } catch (_e) { /* browser context */ }
+  const ua = (typeof navigator !== 'undefined' && (navigator.platform || navigator.userAgent) || '').toLowerCase();
+  if (ua.includes('linux')) return 'linux';
+  if (ua.includes('mac')) return 'mac';
+  return 'win';
+}
+
+function getPlatformStartHint() {
+  const pf = detectClientPlatform();
+  if (pf === 'linux' || pf === 'mac') {
+    return '请在终端运行: bash atgene-atlas/start_web.sh';
+  }
+  return '请双击运行 atgene-atlas/start_web.bat（Linux 请运行 bash atgene-atlas/start_web.sh）';
+}
 
 async function atFetchJson(path, options = {}, timeoutMs = 8000) {
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -2565,7 +2610,7 @@ ${goMf || '- 暂无'}
 
 ## 5. 外部权威数据库
 
-- [TAIR](${links.tair || ''}) · [ePlant](${links.eplant || ''}) · [Ensembl Plants](${links.ensembl || ''})${links.uniprot ? ` · [UniProt](${links.uniprot})` : ''} · [本地 AtGeneAtlas](${AT_API_BASE}/#${detail.tair_id})
+- [TAIR](${links.tair || ''}) · [ePlant](${links.eplant || ''}) · [Ensembl Plants](${links.ensembl || ''})${links.uniprot ? ` · [UniProt](${links.uniprot})` : ''} · [本地 AtGeneAtlas](${getAtApiBase()}/#${detail.tair_id})
 
 ## 6. 文献阅读记录
 
@@ -2948,6 +2993,18 @@ class PlantPathWorkbench {
               <div style="display:flex;gap:4px;flex-shrink:0;">
                 <button class="ppath-btn" data-role="btnAtStart" style="height:24px !important;min-height:24px !important;font-size:11px !important;padding:0 7px !important;">🚀 启动库</button>
                 <button class="ppath-btn ppath-btn-icon" data-role="btnAtRetry" title="重新检测连接" style="width:24px !important;height:24px !important;min-height:24px !important;">↻</button>
+                <button class="ppath-btn ppath-btn-icon" data-role="btnAtConfig" title="配置 AtGeneAtlas 服务地址 / Linux & Windows 路径" style="width:24px !important;height:24px !important;min-height:24px !important;">⚙</button>
+              </div>
+            </div>
+            <div data-role="atConfigPanel" class="ppath-card" style="display:none;margin-bottom:8px;padding:8px 10px;">
+              <div style="font-size:11px;font-weight:700;margin-bottom:4px;">⚙ AtGeneAtlas 服务地址（支持本地或 Linux 服务器）</div>
+              <div class="ppath-field-row" style="margin-bottom:4px;">
+                <input type="text" class="ppath-input ppath-mono" data-role="atApiUrlInput" placeholder="http://127.0.0.1:8765" style="font-size:11px;" />
+                <button class="ppath-btn ppath-btn-primary" data-role="btnAtApiSave" style="flex-shrink:0;">保存连接</button>
+              </div>
+              <div style="font-size:10.5px;color:var(--pp-text-muted);line-height:1.45;">
+                Linux 启动：<code class="ppath-mono">bash atgene-atlas/start_web.sh</code><br/>
+                Windows 启动：双击 <code class="ppath-mono">atgene-atlas/start_web.bat</code>
               </div>
             </div>
 
@@ -3102,7 +3159,7 @@ class PlantPathWorkbench {
               <button class="ppath-btn" data-role="btnMarqueeMode" title="框选多选模式（也可按住 Alt 拖拽框选，或 Ctrl+点击多选，按 G 粘合复合体）">⬚ 框选</button>
               <button class="ppath-btn" data-role="btnConnectMode" title="拖线连箭头模式（也可按住 Shift 拖拽）">🔗 拖线</button>
               <button class="ppath-btn" data-role="btnSubcellToggle" title="一键切换亚细胞区室泳道 Working Model 视图">🧬 亚细胞</button>
-              <button class="ppath-btn" data-role="btnFocusHighlight" title="聚焦聚光灯模式：按重点等级居中智能重排">🔦 聚焦</button>
+              <button class="ppath-btn" data-role="btnFocusHighlight" title="聚光灯聚焦模式：按重点等级居中智能重排">🔦 聚焦</button>
               <button class="ppath-btn" data-role="btnProvMenu" title="文献溯源图层过滤与结论冲突检测">📚 文献</button>
               <button class="ppath-btn" data-role="btnSnapMenu" title="保存或一键切换聚焦视角快照">📸 快照</button>
               <button class="ppath-btn ppath-btn-active" data-role="btnEdgeLabels" title="显示或隐藏连线证据文字">🏷 备注</button>
@@ -4910,7 +4967,7 @@ class PlantPathWorkbench {
       box.innerHTML = `
         <div class="ppath-inspector-head"><div class="ppath-inspector-title">🧬 编辑调控因子</div><button class="ppath-mini-del" data-ins="close">✕</button></div>
         <div class="ppath-field-col" style="margin-bottom:7px;">
-          <label class="ppath-field-label">🎯 聚焦重点等级</label>
+          <label class="ppath-field-label">🎯 聚焦重点等级（等级越高越居整体中心）</label>
           <div class="ppath-segmented" data-ins="focusLevelSeg">
             <button type="button" class="ppath-seg-btn ${lv === 0 ? 'ppath-active' : ''}" data-flv="0">普通</button>
             <button type="button" class="ppath-seg-btn ${lv === 1 ? 'ppath-active' : ''}" data-flv="1" style="${lv === 1 ? 'background:#d97706 !important;' : ''}">★ 1级</button>
@@ -5395,9 +5452,9 @@ class PlantPathWorkbench {
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${vbW}" height="${vbH}" viewBox="${vbX} ${vbY} ${vbW} ${vbH}">
   <rect x="${vbX}" y="${vbY}" width="${vbW}" height="${vbH}" fill="${bg}"/>
-  <text x="${vbX + 20}" y="${vbY + 26}" font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="700" fill="${titleCol}">${escapeXml(dispTitle)}</text>
-  <g font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif">${subcellM}${groupsM}${complexesM}${edgesM}${nodesM}${gEdgesM}</g>
-  <g font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" fill="${subCol}">
+  <text x="${vbX + 20}" y="${vbY + 26}" font-family="-apple-system, 'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'WenQuanYi Micro Hei', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="700" fill="${titleCol}">${escapeXml(dispTitle)}</text>
+  <g font-family="-apple-system, 'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'WenQuanYi Micro Hei', 'Microsoft YaHei', sans-serif">${subcellM}${groupsM}${complexesM}${edgesM}${nodesM}${gEdgesM}</g>
+  <g font-family="-apple-system, 'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'WenQuanYi Micro Hei', 'Microsoft YaHei', sans-serif" font-size="11" fill="${subCol}">
     <line x1="${lx}" y1="${ly}" x2="${lx + 24}" y2="${ly}" stroke="${proCol}" stroke-width="2"/><path d="M ${lx+31} ${ly} L ${lx+21} ${ly-4} L ${lx+23.5} ${ly} L ${lx+21} ${ly+4} Z" fill="${proCol}"/><text x="${lx+37}" y="${ly+3.8}">直接促进</text>
     <line x1="${lx+95}" y1="${ly}" x2="${lx+121}" y2="${ly}" stroke="${inhCol}" stroke-width="2"/><line x1="${lx+121}" y1="${ly-5}" x2="${lx+121}" y2="${ly+5}" stroke="${inhCol}" stroke-width="2.4" stroke-linecap="round"/><text x="${lx+128}" y="${ly+3.8}">直接抑制</text>
     <line x1="${lx+188}" y1="${ly}" x2="${lx+214}" y2="${ly}" stroke="${proCol}" stroke-width="2" stroke-dasharray="5 3"/><path d="M ${lx+221} ${ly} L ${lx+211} ${ly-4} L ${lx+213.5} ${ly} L ${lx+211} ${ly+4} Z" fill="${proCol}"/><text x="${lx+227}" y="${ly+3.8}">虚线=间接</text>
@@ -6045,7 +6102,7 @@ class PlantPathWorkbench {
         this.host.openOrCreateGeneNote(node, d);
       };
     }
-    area.querySelector('[data-at-act="openWeb"]').onclick = () => window.open(`${AT_API_BASE}/#${encodeURIComponent(d.tair_id)}`, '_blank');
+    area.querySelector('[data-at-act="openWeb"]').onclick = () => window.open(`${getAtApiBase()}/#${encodeURIComponent(d.tair_id)}`, '_blank');
     const togOrg = area.querySelector('[data-at-act="toggleOrgans"]');
     if (togOrg) togOrg.onclick = () => { this.atShowAllOrgans = !this.atShowAllOrgans; this.renderAtGeneDetail(d, linkedNode); };
     area.querySelectorAll('[data-at-sc]').forEach(btn => { btn.onclick = () => { this.atScTab = btn.dataset.atSc; this.renderAtGeneDetail(d, linkedNode); }; });
@@ -6106,7 +6163,32 @@ class PlantPathWorkbench {
     this.atBilingual = false;
     this.atBatchResults = [];
     this.q('btnAtRetry').onclick = () => this.checkAtStatus(false);
-    this.q('btnAtStart').onclick = () => { if (this.host.launchAtBackend) this.host.launchAtBackend(this); else this.showToast('请在本地运行 arabidopsis_gene_hub/start_web.bat'); };
+    this.q('btnAtStart').onclick = () => {
+      if (this.host.launchAtBackend) this.host.launchAtBackend(this);
+      else this.showToast(getPlatformStartHint());
+    };
+    if (this.q('btnAtConfig')) {
+      this.q('btnAtConfig').onclick = () => {
+        if (this.host.openPluginSettings) {
+          this.host.openPluginSettings();
+          return;
+        }
+        const panel = this.q('atConfigPanel');
+        if (!panel) return;
+        const open = panel.style.display === 'none';
+        panel.style.display = open ? 'block' : 'none';
+        if (open && this.q('atApiUrlInput')) this.q('atApiUrlInput').value = getAtApiBase();
+      };
+    }
+    if (this.q('btnAtApiSave')) {
+      this.q('btnAtApiSave').onclick = async () => {
+        const nextUrl = setAtApiBase(this.q('atApiUrlInput')?.value, true);
+        if (this.host.onUpdateAtApiBase) await this.host.onUpdateAtApiBase(nextUrl);
+        if (this.q('atConfigPanel')) this.q('atConfigPanel').style.display = 'none';
+        const ok = await this.checkAtStatus(false);
+        this.showToast(ok ? `✅ 已连接 AtGeneAtlas：${nextUrl}` : `已保存地址 ${nextUrl}（当前未检测到在线服务）`);
+      };
+    }
     this.q('atModeSeg').querySelectorAll('.ppath-seg-btn').forEach(btn => {
       btn.onclick = () => {
         this.q('atModeSeg').querySelectorAll('.ppath-seg-btn').forEach(b => b.classList.toggle('ppath-active', b === btn));
@@ -6305,6 +6387,8 @@ class PlantPathView extends TextFileView {
       openOrCreateGeneNote: (node, detail) => self.openOrCreateGeneNote(node, detail),
       syncBacklinks: (_graph, silent) => self.syncBacklinksToExistingNotes(silent),
       launchAtBackend: (wb) => self.launchAtBackend(wb),
+      openPluginSettings: () => self.plugin?.openSettingsTab?.(),
+      onUpdateAtApiBase: async (url) => { if (self.plugin) { self.plugin.settings.atApiBase = url; await self.plugin.saveSettings(); } },
       exportSvg: (svgStr) => self.exportSvgToVault(svgStr),
       exportPng: (svgStr) => self.exportPngToVault(svgStr),
       exportCanvas: (jsonStr) => self.exportCanvasToVault(jsonStr),
@@ -6423,28 +6507,7 @@ class PlantPathView extends TextFileView {
   }
 
   async launchAtBackend(wb) {
-    const btn = wb.q('btnAtStart'), txt = wb.q('atStatusText');
-    if (btn) { btn.disabled = true; btn.textContent = '启动中...'; }
-    if (txt) txt.textContent = '正在后台启动 AtGeneAtlas...';
-    try {
-      const cp = require('child_process');
-      const child = cp.spawn('python', ['-m', 'uvicorn', 'app:app', '--host', '127.0.0.1', '--port', '8765'], {
-        cwd: AT_HUB_DIR, detached: true, stdio: 'ignore', windowsHide: true
-      });
-      child.unref();
-      for (let i = 0; i < 16; i++) {
-        await new Promise(r => setTimeout(r, 600));
-        if (await wb.checkAtStatus(true)) {
-          wb.showToast('🚀 AtGeneAtlas 本地拟南芥数据库已启动并连接！');
-          return;
-        }
-      }
-      wb.showToast('启动超时，请手动双击 arabidopsis_gene_hub/start_web.bat');
-    } catch (_err) {
-      wb.showToast('请在本地双击 arabidopsis_gene_hub/start_web.bat 启动服务');
-    } finally {
-      if (btn) { btn.disabled = false; btn.textContent = '🚀 启动库'; }
-    }
+    return launchAtBackendCrossPlatform(this.app, this.plugin, wb);
   }
 
   getSiblingPath(ext) {
@@ -6510,9 +6573,250 @@ class PlantPathView extends TextFileView {
   }
 }
 
+const DEFAULT_PLANTPATH_SETTINGS = {
+  atApiBase: 'http://127.0.0.1:8765',
+  atHubDir: '',
+  pythonBin: ''
+};
+
+/* Cross-platform (Linux / macOS / Windows) auto-discovery for AtGeneAtlas directory & Python 3 interpreter */
+function resolveAtHubRuntime(app, plugin) {
+  let fs = null, path = null, os = null;
+  try { fs = require('fs'); path = require('path'); os = require('os'); }
+  catch (_e) { return { platform: detectClientPlatform(), hubDir: '', hasDb: false, pyCandidates: ['python3', 'python'], host: '127.0.0.1', port: '8765' }; }
+
+  const isWin = process.platform === 'win32';
+  const home = os.homedir ? os.homedir() : (process.env.HOME || process.env.USERPROFILE || '');
+  const vaultBase = app?.vault?.adapter?.basePath || '';
+  const pluginCfgDir = plugin?.manifest?.dir ? (vaultBase ? path.join(vaultBase, plugin.manifest.dir) : '') : '';
+
+  const rawDirs = [];
+  if (plugin?.settings?.atHubDir?.trim()) rawDirs.push(plugin.settings.atHubDir.trim());
+  if (process.env.ATGENE_ATLAS_DIR) rawDirs.push(process.env.ATGENE_ATLAS_DIR.trim());
+  if (vaultBase) {
+    rawDirs.push(
+      path.join(vaultBase, 'atgene-atlas'),
+      path.join(vaultBase, 'arabidopsis_gene_hub'),
+      path.resolve(vaultBase, '..', 'plant-pathway-studio', 'atgene-atlas'),
+      path.resolve(vaultBase, '..', 'atgene-atlas'),
+      path.resolve(vaultBase, '..', 'arabidopsis_gene_hub')
+    );
+  }
+  if (pluginCfgDir) {
+    rawDirs.push(path.resolve(pluginCfgDir, '..', '..', '..', 'atgene-atlas'));
+  }
+  if (home) {
+    rawDirs.push(
+      path.join(home, 'plant-pathway-studio', 'atgene-atlas'),
+      path.join(home, 'atgene-atlas'),
+      path.join(home, 'arabidopsis_gene_hub'),
+      path.join(home, '.local', 'share', 'atgene-atlas'),
+      path.join(home, '.gemini', 'antigravity', 'scratch', 'arabidopsis_gene_hub'),
+      path.join(home, '.gemini', 'antigravity', 'scratch', 'plant-pathway-studio', 'atgene-atlas')
+    );
+  }
+  if (!isWin) rawDirs.push('/opt/atgene-atlas', '/usr/local/share/atgene-atlas');
+
+  const expandHome = p => (p.startsWith('~/') || p.startsWith('~\\')) && home ? path.join(home, p.slice(2)) : p;
+  const seen = new Set(), validDirs = [];
+  for (const raw of rawDirs) {
+    if (!raw) continue;
+    const d = expandHome(raw);
+    if (seen.has(d)) continue;
+    seen.add(d);
+    try {
+      if (fs.existsSync(path.join(d, 'app.py'))) {
+        validDirs.push({ dir: d, hasDb: fs.existsSync(path.join(d, 'arabidopsis.db')) });
+      }
+    } catch (_e) { /* ignore permission errors */ }
+  }
+  const best = validDirs.find(x => x.hasDb) || validDirs[0] || null;
+  const hubDir = best ? best.dir : (plugin?.settings?.atHubDir?.trim() ? expandHome(plugin.settings.atHubDir.trim()) : '');
+  const hasDb = best ? best.hasDb : false;
+
+  const pyCandidates = [];
+  const pushPy = p => { if (p && !pyCandidates.includes(p)) pyCandidates.push(p); };
+  if (plugin?.settings?.pythonBin?.trim()) pushPy(expandHome(plugin.settings.pythonBin.trim()));
+  if (hubDir) {
+    if (isWin) {
+      for (const v of ['.venv', 'venv', 'env']) {
+        const exe = path.join(hubDir, v, 'Scripts', 'python.exe');
+        try { if (fs.existsSync(exe)) pushPy(exe); } catch (_e) {}
+      }
+    } else {
+      for (const v of ['.venv', 'venv', 'env']) {
+        for (const b of ['python3', 'python']) {
+          const exe = path.join(hubDir, v, 'bin', b);
+          try { if (fs.existsSync(exe)) pushPy(exe); } catch (_e) {}
+        }
+      }
+    }
+  }
+  if (process.env.CONDA_PREFIX) {
+    const cpy = isWin ? path.join(process.env.CONDA_PREFIX, 'python.exe') : path.join(process.env.CONDA_PREFIX, 'bin', 'python3');
+    try { if (fs.existsSync(cpy)) pushPy(cpy); } catch (_e) {}
+  }
+  if (isWin) { pushPy('python'); pushPy('py'); pushPy('python3'); }
+  else { pushPy('python3'); pushPy('python'); pushPy('/usr/bin/python3'); }
+
+  let host = '127.0.0.1', port = '8765';
+  try {
+    const u = new URL(getAtApiBase());
+    if (u.hostname) host = u.hostname;
+    if (u.port) port = u.port;
+  } catch (_e) {}
+
+  return { platform: isWin ? 'win' : (process.platform === 'darwin' ? 'mac' : 'linux'), hubDir, hasDb, pyCandidates, host, port };
+}
+
+function trySpawnPythonUvicorn(cp, pyBin, hubDir, host, port) {
+  return new Promise(resolve => {
+    try {
+      const child = cp.spawn(pyBin, ['-m', 'uvicorn', 'app:app', '--host', host, '--port', String(port)], {
+        cwd: hubDir, detached: true, stdio: 'ignore', windowsHide: true
+      });
+      let failed = false;
+      child.once('error', () => { failed = true; resolve(false); });
+      setTimeout(() => {
+        if (!failed) {
+          try { child.unref(); } catch (_e) {}
+          resolve(true);
+        }
+      }, 280);
+    } catch (_e) {
+      resolve(false);
+    }
+  });
+}
+
+async function launchAtBackendCrossPlatform(app, plugin, wb = null) {
+  const btn = wb?.q?.('btnAtStart'), txt = wb?.q?.('atStatusText');
+  const notify = msg => { if (wb) wb.showToast(msg); else new Notice(msg); };
+  if (btn) { btn.disabled = true; btn.textContent = '启动中...'; }
+  if (txt) txt.textContent = '正在后台启动 AtGeneAtlas...';
+  try {
+    const rt = resolveAtHubRuntime(app, plugin);
+    const scriptHint = rt.platform === 'win'
+      ? '请双击 atgene-atlas/start_web.bat 或在插件设置中指定目录'
+      : '请在终端运行 bash atgene-atlas/start_web.sh 或在插件设置中指定目录';
+    if (!rt.hubDir) {
+      notify(`未自动定位到 atgene-atlas 目录，${scriptHint}`);
+      return false;
+    }
+    const cp = require('child_process');
+    let spawned = false;
+    for (const pyBin of rt.pyCandidates) {
+      if (await trySpawnPythonUvicorn(cp, pyBin, rt.hubDir, rt.host, rt.port)) {
+        spawned = true;
+        for (let i = 0; i < 14; i++) {
+          await new Promise(r => setTimeout(r, 550));
+          const ok = wb ? await wb.checkAtStatus(true) : await atFetchJson('/api/stats', {}, 2000).then(() => true).catch(() => false);
+          if (ok) {
+            notify(`🚀 AtGeneAtlas 已通过 ${pyBin} 启动并连接！`);
+            return true;
+          }
+        }
+      }
+    }
+    notify(spawned ? `启动超时（可能缺少 uvicorn 依赖或 arabidopsis.db），${scriptHint}` : `未找到可用的 Python3 环境，${scriptHint}`);
+    return false;
+  } catch (_err) {
+    notify(getPlatformStartHint());
+    return false;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🚀 启动库'; }
+  }
+}
+
+class PlantPathSettingTab extends (typeof PluginSettingTab !== 'undefined' ? PluginSettingTab : class {}) {
+  constructor(app, plugin) {
+    super(app, plugin);
+    this.plugin = plugin;
+  }
+
+  display() {
+    const { containerEl } = this;
+    containerEl.empty();
+    const rt = resolveAtHubRuntime(this.app, this.plugin);
+    const osLabel = rt.platform === 'linux' ? '🐧 Linux' : (rt.platform === 'mac' ? '🍎 macOS' : '🪟 Windows');
+
+    containerEl.createEl('h2', { text: '🌿 PlantPath 植物调控通路与基因库设置' });
+    const infoBox = containerEl.createDiv({ cls: 'setting-item-description' });
+    infoBox.style.cssText = 'padding:10px 12px;margin-bottom:14px;border-radius:8px;background:var(--background-secondary);line-height:1.6;';
+    infoBox.innerHTML =
+      `<div><strong>当前运行平台</strong>：${osLabel}</div>` +
+      `<div><strong>自动探测 AtGeneAtlas 目录</strong>：<code>${escapeHtml(rt.hubDir || '（未探测到，可在下方手动填写或连接远程 Linux 服务器）')}</code> ${rt.hubDir ? (rt.hasDb ? '✅ 已检测到 arabidopsis.db' : '⚠️ 未构建 arabidopsis.db') : ''}</div>` +
+      `<div><strong>候选 Python 解释器</strong>：<code>${escapeHtml(rt.pyCandidates.slice(0, 3).join('  →  '))}</code></div>`;
+
+    new Setting(containerEl)
+      .setName('AtGeneAtlas 服务地址 (API URL)')
+      .setDesc('默认连接本机 http://127.0.0.1:8765；也可填写实验室 Linux 服务器地址（例如 http://192.168.1.100:8765）实现多台电脑共享基因与单细胞数据库。')
+      .addText(text => text
+        .setPlaceholder('http://127.0.0.1:8765')
+        .setValue(this.plugin.settings.atApiBase || 'http://127.0.0.1:8765')
+        .onChange(async val => {
+          this.plugin.settings.atApiBase = setAtApiBase(val, true);
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName('本地 atgene-atlas 目录路径（可选）')
+      .setDesc(rt.platform === 'win'
+        ? '留空将自动搜索常见目录；也可指定绝对路径，如 D:\\plant-pathway-studio\\atgene-atlas'
+        : '留空将自动搜索 ~/plant-pathway-studio/atgene-atlas、~/atgene-atlas 等；也可指定如 /home/user/plant-pathway-studio/atgene-atlas')
+      .addText(text => text
+        .setPlaceholder(rt.platform === 'win' ? '留空自动探测' : '~/plant-pathway-studio/atgene-atlas')
+        .setValue(this.plugin.settings.atHubDir || '')
+        .onChange(async val => {
+          this.plugin.settings.atHubDir = val.trim();
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName('Python3 可执行文件路径（可选）')
+      .setDesc(rt.platform === 'win'
+        ? '留空自动优先使用目录内 .venv\\Scripts\\python.exe 或系统 python'
+        : '留空自动优先使用目录内 .venv/bin/python3、conda 环境或系统 python3（适配 Ubuntu/Debian/Fedora/Arch）')
+      .addText(text => text
+        .setPlaceholder(rt.platform === 'win' ? 'python' : 'python3 或 ~/miniforge3/bin/python3')
+        .setValue(this.plugin.settings.pythonBin || '')
+        .onChange(async val => {
+          this.plugin.settings.pythonBin = val.trim();
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName('连接检测与一键启动')
+      .setDesc(rt.platform === 'win'
+        ? '测试当前 API 是否在线，或从本地目录后台拉起 uvicorn 服务（也可双击 start_web.bat）'
+        : '测试当前 API 是否在线，或从本地目录后台拉起 uvicorn 服务（也可在终端运行 bash atgene-atlas/start_web.sh）')
+      .addButton(btn => btn
+        .setButtonText('🔍 测试连接')
+        .onClick(async () => {
+          try {
+            const st = await atFetchJson('/api/stats', {}, 3000);
+            new Notice(`✅ 连接成功！收录基因 ${st.total_genes} 个，单细胞覆盖 ${st.sc_genes} 个`);
+          } catch (_e) {
+            new Notice(`❌ 无法连接 ${getAtApiBase()}，请点击右侧“后台启动”或在终端运行启动脚本`);
+          }
+        }))
+      .addButton(btn => btn
+        .setCta()
+        .setButtonText('🚀 后台启动服务')
+        .onClick(async () => {
+          await launchAtBackendCrossPlatform(this.app, this.plugin, null);
+          this.display();
+        }));
+  }
+}
+
 class PlantPathPlugin extends Plugin {
   async onload() {
     this._activeEmbeds = new Set();
+    await this.loadSettings();
+    if (typeof PluginSettingTab !== 'undefined') {
+      this.addSettingTab(new PlantPathSettingTab(this.app, this));
+    }
 
     this.registerView(VIEW_TYPE_PLANT_PATH, leaf => new PlantPathView(leaf, this));
     this.registerExtensions(['ppath'], VIEW_TYPE_PLANT_PATH);
@@ -6649,6 +6953,22 @@ class PlantPathPlugin extends Plugin {
     const leaf = this.app.workspace.getLeaf('tab');
     await leaf.openFile(file);
     new Notice(`已创建植物调控通路白板：${file.basename}`);
+  }
+
+  async loadSettings() {
+    this.settings = Object.assign({}, DEFAULT_PLANTPATH_SETTINGS, await this.loadData());
+    setAtApiBase(this.settings.atApiBase || DEFAULT_PLANTPATH_SETTINGS.atApiBase, true);
+  }
+
+  async saveSettings() {
+    await this.saveData(this.settings);
+  }
+
+  openSettingsTab() {
+    if (this.app?.setting) {
+      this.app.setting.open();
+      this.app.setting.openTabById(this.manifest.id);
+    }
   }
 }
 

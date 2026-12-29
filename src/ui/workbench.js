@@ -270,6 +270,18 @@ class PlantPathWorkbench {
               <div style="display:flex;gap:4px;flex-shrink:0;">
                 <button class="ppath-btn" data-role="btnAtStart" style="height:24px !important;min-height:24px !important;font-size:11px !important;padding:0 7px !important;">🚀 启动库</button>
                 <button class="ppath-btn ppath-btn-icon" data-role="btnAtRetry" title="重新检测连接" style="width:24px !important;height:24px !important;min-height:24px !important;">↻</button>
+                <button class="ppath-btn ppath-btn-icon" data-role="btnAtConfig" title="配置 AtGeneAtlas 服务地址 / Linux & Windows 路径" style="width:24px !important;height:24px !important;min-height:24px !important;">⚙</button>
+              </div>
+            </div>
+            <div data-role="atConfigPanel" class="ppath-card" style="display:none;margin-bottom:8px;padding:8px 10px;">
+              <div style="font-size:11px;font-weight:700;margin-bottom:4px;">⚙ AtGeneAtlas 服务地址（支持本地或 Linux 服务器）</div>
+              <div class="ppath-field-row" style="margin-bottom:4px;">
+                <input type="text" class="ppath-input ppath-mono" data-role="atApiUrlInput" placeholder="http://127.0.0.1:8765" style="font-size:11px;" />
+                <button class="ppath-btn ppath-btn-primary" data-role="btnAtApiSave" style="flex-shrink:0;">保存连接</button>
+              </div>
+              <div style="font-size:10.5px;color:var(--pp-text-muted);line-height:1.45;">
+                Linux 启动：<code class="ppath-mono">bash atgene-atlas/start_web.sh</code><br/>
+                Windows 启动：双击 <code class="ppath-mono">atgene-atlas/start_web.bat</code>
               </div>
             </div>
 
@@ -2717,9 +2729,9 @@ class PlantPathWorkbench {
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${vbW}" height="${vbH}" viewBox="${vbX} ${vbY} ${vbW} ${vbH}">
   <rect x="${vbX}" y="${vbY}" width="${vbW}" height="${vbH}" fill="${bg}"/>
-  <text x="${vbX + 20}" y="${vbY + 26}" font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="700" fill="${titleCol}">${escapeXml(dispTitle)}</text>
-  <g font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif">${subcellM}${groupsM}${complexesM}${edgesM}${nodesM}${gEdgesM}</g>
-  <g font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" fill="${subCol}">
+  <text x="${vbX + 20}" y="${vbY + 26}" font-family="-apple-system, 'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'WenQuanYi Micro Hei', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="700" fill="${titleCol}">${escapeXml(dispTitle)}</text>
+  <g font-family="-apple-system, 'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'WenQuanYi Micro Hei', 'Microsoft YaHei', sans-serif">${subcellM}${groupsM}${complexesM}${edgesM}${nodesM}${gEdgesM}</g>
+  <g font-family="-apple-system, 'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'WenQuanYi Micro Hei', 'Microsoft YaHei', sans-serif" font-size="11" fill="${subCol}">
     <line x1="${lx}" y1="${ly}" x2="${lx + 24}" y2="${ly}" stroke="${proCol}" stroke-width="2"/><path d="M ${lx+31} ${ly} L ${lx+21} ${ly-4} L ${lx+23.5} ${ly} L ${lx+21} ${ly+4} Z" fill="${proCol}"/><text x="${lx+37}" y="${ly+3.8}">直接促进</text>
     <line x1="${lx+95}" y1="${ly}" x2="${lx+121}" y2="${ly}" stroke="${inhCol}" stroke-width="2"/><line x1="${lx+121}" y1="${ly-5}" x2="${lx+121}" y2="${ly+5}" stroke="${inhCol}" stroke-width="2.4" stroke-linecap="round"/><text x="${lx+128}" y="${ly+3.8}">直接抑制</text>
     <line x1="${lx+188}" y1="${ly}" x2="${lx+214}" y2="${ly}" stroke="${proCol}" stroke-width="2" stroke-dasharray="5 3"/><path d="M ${lx+221} ${ly} L ${lx+211} ${ly-4} L ${lx+213.5} ${ly} L ${lx+211} ${ly+4} Z" fill="${proCol}"/><text x="${lx+227}" y="${ly+3.8}">虚线=间接</text>
@@ -3367,7 +3379,7 @@ class PlantPathWorkbench {
         this.host.openOrCreateGeneNote(node, d);
       };
     }
-    area.querySelector('[data-at-act="openWeb"]').onclick = () => window.open(`${AT_API_BASE}/#${encodeURIComponent(d.tair_id)}`, '_blank');
+    area.querySelector('[data-at-act="openWeb"]').onclick = () => window.open(`${getAtApiBase()}/#${encodeURIComponent(d.tair_id)}`, '_blank');
     const togOrg = area.querySelector('[data-at-act="toggleOrgans"]');
     if (togOrg) togOrg.onclick = () => { this.atShowAllOrgans = !this.atShowAllOrgans; this.renderAtGeneDetail(d, linkedNode); };
     area.querySelectorAll('[data-at-sc]').forEach(btn => { btn.onclick = () => { this.atScTab = btn.dataset.atSc; this.renderAtGeneDetail(d, linkedNode); }; });
@@ -3428,7 +3440,32 @@ class PlantPathWorkbench {
     this.atBilingual = false;
     this.atBatchResults = [];
     this.q('btnAtRetry').onclick = () => this.checkAtStatus(false);
-    this.q('btnAtStart').onclick = () => { if (this.host.launchAtBackend) this.host.launchAtBackend(this); else this.showToast('请在本地运行 arabidopsis_gene_hub/start_web.bat'); };
+    this.q('btnAtStart').onclick = () => {
+      if (this.host.launchAtBackend) this.host.launchAtBackend(this);
+      else this.showToast(getPlatformStartHint());
+    };
+    if (this.q('btnAtConfig')) {
+      this.q('btnAtConfig').onclick = () => {
+        if (this.host.openPluginSettings) {
+          this.host.openPluginSettings();
+          return;
+        }
+        const panel = this.q('atConfigPanel');
+        if (!panel) return;
+        const open = panel.style.display === 'none';
+        panel.style.display = open ? 'block' : 'none';
+        if (open && this.q('atApiUrlInput')) this.q('atApiUrlInput').value = getAtApiBase();
+      };
+    }
+    if (this.q('btnAtApiSave')) {
+      this.q('btnAtApiSave').onclick = async () => {
+        const nextUrl = setAtApiBase(this.q('atApiUrlInput')?.value, true);
+        if (this.host.onUpdateAtApiBase) await this.host.onUpdateAtApiBase(nextUrl);
+        if (this.q('atConfigPanel')) this.q('atConfigPanel').style.display = 'none';
+        const ok = await this.checkAtStatus(false);
+        this.showToast(ok ? `✅ 已连接 AtGeneAtlas：${nextUrl}` : `已保存地址 ${nextUrl}（当前未检测到在线服务）`);
+      };
+    }
     this.q('atModeSeg').querySelectorAll('.ppath-seg-btn').forEach(btn => {
       btn.onclick = () => {
         this.q('atModeSeg').querySelectorAll('.ppath-seg-btn').forEach(b => b.classList.toggle('ppath-active', b === btn));

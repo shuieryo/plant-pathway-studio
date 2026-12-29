@@ -1,0 +1,7 @@
+# Ensure Linux/macOS shell and Python scripts ALWAYS keep Unix LF line endings
+# even when committed or checked out from Windows Git (core.autocrlf=true).
+*.sh text eol=lf
+*.py text eol=lf
+*.desktop text eol=lf
+*.service text eol=lf
+*.bat text eol=crlf

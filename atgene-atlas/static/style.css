@@ -18,7 +18,7 @@
   --shadow-md: 0 8px 24px rgba(16, 40, 28, 0.08);
   --radius: 14px;
   --radius-sm: 9px;
-  --font-sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
 }
 

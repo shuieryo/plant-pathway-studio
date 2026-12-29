@@ -1,10 +1,55 @@
 /* ============================================================================
  * src/integrations/atgene.js
- * AtGeneAtlas Local Arabidopsis Database Client (Root + Leaf + Flower scPlantDB)
+ * AtGeneAtlas Arabidopsis Database Client (Cross-Platform: Linux / macOS / Windows)
  * ============================================================================ */
 
-const AT_API_BASE = 'http://127.0.0.1:8765';
-const AT_HUB_DIR = 'C:\\Users\\李煊\\.gemini\\antigravity\\scratch\\arabidopsis_gene_hub';
+const AT_API_STORAGE_KEY = 'plant_pathway_at_api_base';
+let AT_API_BASE = (function () {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = (localStorage.getItem(AT_API_STORAGE_KEY) || '').trim().replace(/\/+$/, '');
+      if (saved) return saved;
+    }
+  } catch (_e) { /* ignore storage restrictions */ }
+  return 'http://127.0.0.1:8765';
+})();
+
+function getAtApiBase() {
+  return AT_API_BASE;
+}
+
+function setAtApiBase(url, persistLocal = false) {
+  const clean = String(url || '').trim().replace(/\/+$/, '') || 'http://127.0.0.1:8765';
+  AT_API_BASE = clean;
+  if (persistLocal) {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(AT_API_STORAGE_KEY, clean);
+    } catch (_e) { /* ignore */ }
+  }
+  return AT_API_BASE;
+}
+
+function detectClientPlatform() {
+  try {
+    if (typeof process !== 'undefined' && process && process.platform) {
+      if (process.platform === 'linux') return 'linux';
+      if (process.platform === 'darwin') return 'mac';
+      if (process.platform === 'win32') return 'win';
+    }
+  } catch (_e) { /* browser context */ }
+  const ua = (typeof navigator !== 'undefined' && (navigator.platform || navigator.userAgent) || '').toLowerCase();
+  if (ua.includes('linux')) return 'linux';
+  if (ua.includes('mac')) return 'mac';
+  return 'win';
+}
+
+function getPlatformStartHint() {
+  const pf = detectClientPlatform();
+  if (pf === 'linux' || pf === 'mac') {
+    return '请在终端运行: bash atgene-atlas/start_web.sh';
+  }
+  return '请双击运行 atgene-atlas/start_web.bat（Linux 请运行 bash atgene-atlas/start_web.sh）';
+}
 
 async function atFetchJson(path, options = {}, timeoutMs = 8000) {
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -152,7 +197,7 @@ ${goMf || '- 暂无'}
 
 ## 5. 外部权威数据库
 
-- [TAIR](${links.tair || ''}) · [ePlant](${links.eplant || ''}) · [Ensembl Plants](${links.ensembl || ''})${links.uniprot ? ` · [UniProt](${links.uniprot})` : ''} · [本地 AtGeneAtlas](${AT_API_BASE}/#${detail.tair_id})
+- [TAIR](${links.tair || ''}) · [ePlant](${links.eplant || ''}) · [Ensembl Plants](${links.ensembl || ''})${links.uniprot ? ` · [UniProt](${links.uniprot})` : ''} · [本地 AtGeneAtlas](${getAtApiBase()}/#${detail.tair_id})
 
 ## 6. 文献阅读记录
 

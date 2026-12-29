@@ -69,7 +69,8 @@ plant-pathway-studio/
 │   ├── integrations/         # AtGeneAtlas 多器官单细胞客户端与基因笔记模板
 │   ├── ui/                   # 交互式白板工作台（框选、快照、文献溯源、Ctrl+F 搜索）
 │   └── targets/              # 三端适配入口（Obsidian 插件 / 独立网页 / DataviewJS）
-├── build.py                  # 零依赖 Python 一键构建脚本（同步编译三端产物）
+├── build.py                  # 跨平台零依赖一键构建脚本（支持 Linux / macOS / Windows）
+├── install_linux.sh          # Linux 一键编译、自动安装 Obsidian 插件、桌面图标与 systemd 服务
 ├── obsidian-plugin/          # 构建产物 1：Obsidian 原生交互白板与内嵌插件 (.ppath)
 │   ├── manifest.json         # v2.0.0
 │   ├── main.js
@@ -84,6 +85,7 @@ plant-pathway-studio/
 │   ├── translator.py         # 英译中与 SQLite 持久化缓存
 │   ├── static/               # 独立网页前端（含全株、根横切、叶横切、花序分生组织 SVG 热图）
 │   ├── requirements.txt      # Python 依赖清单
+│   ├── start_web.sh          # Linux / macOS 一键启动脚本（自动管理 .venv 与桌面/SSH 模式）
 │   └── start_web.bat         # Windows 一键启动脚本
 └── README.md
 ```
@@ -114,13 +116,31 @@ python build_db.py
 # 启动本地服务（默认监听 http://127.0.0.1:8765）
 uvicorn app:app --host 127.0.0.1 --port 8765
 ```
-Windows 用户可直接双击 `atgene-atlas/start_web.bat` 启动，随后在浏览器访问 `http://127.0.0.1:8765` 或在 Obsidian 的 PlantPath「🔬 基因速查」面板中直接调用。
+- **Windows 一键启动**：直接双击 `atgene-atlas/start_web.bat`。
+- **Linux / macOS 一键启动**：在终端执行 `bash atgene-atlas/start_web.sh`（首次运行若缺少依赖会自动创建 `.venv` 虚拟环境并安装；图形桌面下自动打开浏览器，SSH 无头服务器自动静默运行）。
 
-### 方式三：独立网页版 / 源码二次构建
-- **独立网页版**：直接双击打开根目录的 `index.html`，完全离线运行。
+### 方式三：🐧 Linux 专属一键部署与课题组服务器模式
+全面兼容 Ubuntu / Debian / Fedora / Arch / Mint（支持 `.deb`、`AppImage`、`Flatpak` 与 `Snap` 版 Obsidian，并内置思源黑体 / Noto Sans CJK / 文泉驿微米黑字体栈保障 Linux 中文矢量渲染与导出效果）：
+
+```bash
+# 1. 编译三端产物，并自动探测本机 Linux Obsidian 仓库完成插件安装：
+bash install_linux.sh
+
+# （可选）手动指定你的 Obsidian 仓库路径，同时预装基因库虚拟环境 + 添加 GNOME/KDE 应用菜单图标：
+bash install_linux.sh --vault "~/Documents/Obsidian Vault" --setup-atlas --desktop
+
+# （可选）将 AtGeneAtlas 注册为 Linux 用户级 systemd 开机后台服务：
+bash install_linux.sh --systemd
+
+# （可选）在实验室 Linux 服务器上开放局域网共享，课题组成员在插件设置中填入 http://服务器IP:8765 即可共用单细胞库：
+bash atgene-atlas/start_web.sh --host 0.0.0.0 --port 8765 --no-browser
+```
+
+### 方式四：独立网页版 / 源码二次构建
+- **独立网页版**：直接打开根目录的 `index.html`（Linux 下也可运行 `xdg-open index.html`），完全离线可用；点击「🔬 基因速查」右上角 `⚙` 可随时切换本地或远程 Linux 基因库地址。
 - **从源码重新构建三端产物**：修改 `src/` 下任意模块后，在仓库根目录运行：
   ```bash
-  python build.py
+  python3 build.py
   ```
 
 ---

@@ -2403,7 +2403,7 @@ function renderGraphToDetachedSVG(graph, { dark = false, title = '' } = {}) {
     viewBox: `${Math.round(x0)} ${Math.round(y0)} ${vbW} ${vbH}`,
     width: '100%',
     height: '100%',
-    style: 'display:block;max-height:460px;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;'
+    style: 'display:block;max-height:460px;font-family:-apple-system,"PingFang SC","Noto Sans CJK SC","Source Han Sans SC","WenQuanYi Micro Hei","Microsoft YaHei",sans-serif;'
   });
   if (title) svg.setAttribute('aria-label', title);
   svg.appendChild(rootG);
