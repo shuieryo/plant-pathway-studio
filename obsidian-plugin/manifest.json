@@ -1,9 +1,9 @@
 {
   "id": "plant-pathway-studio",
   "name": "PlantPath 植物调控通路白板",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "minAppVersion": "1.4.0",
-  "description": "植物生物学文献调控通路图形化交互白板：支持促进箭头、抑制横杠头、单双向、实虚线、未知(?)、拓扑感知智能最优排版及基因笔记双向联动。",
-  "author": "PlantPath",
+  "description": "专为植物生物学文献阅读设计的图形化调控网络白板：支持多区块模块化、蛋白复合体粘合、3级聚焦居中排版、亚细胞区室泳道、修饰角标(+P/+Ub)、文献溯源图层、![[xxx.ppath]]内嵌预览与 AtGeneAtlas 根/叶/花单细胞图谱联动。",
+  "author": "PlantPath Studio",
   "isDesktopOnly": false
 }

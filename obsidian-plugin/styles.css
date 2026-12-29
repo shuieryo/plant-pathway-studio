@@ -884,3 +884,151 @@ body.theme-dark .ppath-toast, .ppath-dark .ppath-toast {
 .ppath-svg-complex:active { cursor: grabbing; }
 .ppath-svg-complex:hover .ppath-complex-shell { stroke-width: 2.5; }
 .ppath-svg-complex.ppath-selected .ppath-complex-shell { filter: drop-shadow(0 0 6px rgba(124,92,224,0.45)); }
+
+/* ============================================================================
+ * PlantPath v2.0 UI Enhancements:
+ * Floating Search (Ctrl+F), Multi-Select Bar, PTM Chips, Popovers & Embed Card
+ * ============================================================================ */
+.ppath-search-float {
+  position: absolute;
+  top: 52px;
+  right: 16px;
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  background: var(--pp-bg-panel);
+  border: 1px solid var(--pp-accent);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+
+.ppath-multi-bar {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  background: var(--pp-bg-panel);
+  border: 1.5px solid #10b981;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+}
+
+.ppath-float-popover {
+  position: absolute;
+  top: 52px;
+  left: 210px;
+  width: 295px;
+  max-height: 360px;
+  overflow-y: auto;
+  z-index: 30;
+  padding: 10px 12px;
+  background: var(--pp-bg-panel);
+  border: 1px solid var(--pp-border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+
+.ppath-ptm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ppath-ptm-chip {
+  height: 23px !important;
+  min-height: 23px !important;
+  padding: 0 7px !important;
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  border-radius: 12px !important;
+  border: 1px solid var(--pp-border) !important;
+  background: var(--pp-bg-panel-alt) !important;
+  color: var(--pp-text-secondary) !important;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ppath-ptm-chip:hover {
+  border-color: var(--pp-accent) !important;
+}
+
+/* Native Obsidian Markdown ![[xxx.ppath]] & ```plant-pathway Embed Card */
+.ppath-native-embed {
+  display: block !important;
+  margin: 10px 0 !important;
+}
+
+.ppath-embed-card {
+  border: 1px solid var(--background-modifier-border, #d8e2dc);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--background-primary-alt, #fafbf8);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+}
+
+.theme-dark .ppath-embed-card {
+  background: #141b17;
+  border-color: #28362e;
+}
+
+.ppath-embed-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--background-secondary, #f2f6f3);
+  border-bottom: 1px solid var(--background-modifier-border, #e2ebe5);
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.theme-dark .ppath-embed-header {
+  background: #1a231e;
+  border-bottom-color: #25322a;
+}
+
+.ppath-embed-meta {
+  font-size: 11px;
+  color: var(--text-muted, #64748b);
+  white-space: nowrap;
+}
+
+.ppath-embed-btn {
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 9px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  border-radius: 6px !important;
+  border: 1px solid var(--background-modifier-border, #cbd5e1) !important;
+  background: var(--background-primary, #ffffff) !important;
+  color: var(--text-normal, #1e293b) !important;
+  cursor: pointer;
+}
+
+.ppath-embed-btn.ppath-embed-primary {
+  background: #2d6a4f !important;
+  border-color: #2d6a4f !important;
+  color: #ffffff !important;
+}
+
+.ppath-embed-stage {
+  width: 100%;
+  min-height: 240px;
+  max-height: 480px;
+  padding: 10px;
+  box-sizing: border-box;
+  cursor: grab;
+  overflow: hidden;
+}
+
+.ppath-embed-stage:active {
+  cursor: grabbing;
+}

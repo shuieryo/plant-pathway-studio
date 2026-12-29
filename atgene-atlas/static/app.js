@@ -45,22 +45,14 @@ function heatColor(ratio, palette = "green") {
   const r = Math.max(0, Math.min(1, ratio));
   if (r <= 0.001) return "#eef3f0";
   if (palette === "blue") {
-    // Ivory -> Sky -> Deep Blue
-    const stops = [
-      [232, 244, 252],
-      [56, 189, 248],
-      [3, 105, 161],
-      [12, 74, 110],
-    ];
+    const stops = [[232, 244, 252], [56, 189, 248], [3, 105, 161], [12, 74, 110]];
     return interpRGB(stops, Math.pow(r, 0.55));
   }
-  // Ivory -> Mint -> Emerald -> Forest
-  const stops = [
-    [226, 245, 234],
-    [74, 222, 128],
-    [21, 128, 61],
-    [6, 78, 59],
-  ];
+  if (palette === "rose") {
+    const stops = [[253, 242, 248], [244, 114, 182], [190, 24, 93], [112, 26, 117]];
+    return interpRGB(stops, Math.pow(r, 0.55));
+  }
+  const stops = [[226, 245, 234], [74, 222, 128], [21, 128, 61], [6, 78, 59]];
   return interpRGB(stops, Math.pow(r, 0.55));
 }
 
@@ -272,7 +264,9 @@ function renderDropdown() {
       </div>
       <div class="dd-right">
         ${g.top_organ_zh ? `<span class="mini-tag organ">高表达: ${esc(g.top_organ_zh)}</span>` : ""}
-        ${g.top_root_celltype ? `<span class="mini-tag sc">根尖: ${esc(g.top_root_celltype)}</span>` : ""}
+        ${g.top_root_celltype_zh || g.top_root_celltype ? `<span class="mini-tag sc">根: ${esc(g.top_root_celltype_zh || g.top_root_celltype)}</span>` : ""}
+        ${g.top_leaf_celltype_zh || g.top_leaf_celltype ? `<span class="mini-tag sc">叶: ${esc(g.top_leaf_celltype_zh || g.top_leaf_celltype)}</span>` : ""}
+        ${g.top_flower_celltype_zh || g.top_flower_celltype ? `<span class="mini-tag sc">花: ${esc(g.top_flower_celltype_zh || g.top_flower_celltype)}</span>` : ""}
       </div>
     </div>`
     )
@@ -401,7 +395,15 @@ function renderIdentity(g) {
       </div>
       <div class="meta-item">
         <span class="meta-label">根尖单细胞富集</span>
-        <span class="meta-val">${esc(g.top_root_celltype || "未检出")}</span>
+        <span class="meta-val">${esc(g.top_root_celltype_zh || g.top_root_celltype || "未检出")}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">叶片单细胞富集</span>
+        <span class="meta-val">${esc(g.top_leaf_celltype_zh || g.top_leaf_celltype || "未检出")}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">花序单细胞富集</span>
+        <span class="meta-val">${esc(g.top_flower_celltype_zh || g.top_flower_celltype || "未检出")}</span>
       </div>
     </div>
 
@@ -743,45 +745,249 @@ function buildRootCrossSectionSVG(scProfile) {
   `;
 }
 
-function renderRootScExpression(g) {
-  const maxAvg = Math.max(...g.root_sc_profile.map((x) => x.avg_expr), 0.1);
-  const svgHtml = buildRootCrossSectionSVG(g.root_sc_profile);
-
-  $("#rootScCard").innerHTML = `
-    <div class="card-title">
-      <span>🔬 根尖单细胞表达分布 (Root Tip Single-Cell Atlas)</span>
-      <span class="card-subtitle">来源：南京大学 scPlantDB · SRP285040 (Col-0 拟南芥根尖, 1,206 细胞)</span>
-    </div>
-    ${
-      g.has_sc_data
-        ? `<div class="expr-grid">
-            <div class="svg-panel">
-              ${svgHtml}
-              <div class="legend-bar">
-                <span>低表达</span>
-                <div class="legend-gradient" style="background:linear-gradient(90deg,#e8f4fc,#38bdf8,#0369a1,#0c4a6e);"></div>
-                <span>Avg ${maxAvg.toFixed(2)}</span>
-              </div>
-              <div class="svg-caption">拟南芥根横切同心层解剖热图（红色虚线为内皮层凯氏带）</div>
-            </div>
-            <div class="bar-list">
-              ${[...g.root_sc_profile]
-                .sort((a, b) => b.avg_expr - a.avg_expr)
-                .map((x) => {
-                  const pct = maxAvg > 0 ? Math.max(x.avg_expr > 0 ? 2 : 0, (x.avg_expr / maxAvg) * 100) : 0;
-                  return `
-                  <div class="sc-row">
-                    <div class="bar-label">${esc(x.zh)} <small>${esc(x.celltype)}</small></div>
-                    <div class="bar-track"><div class="bar-fill sc-fill" style="width:${pct.toFixed(1)}%"></div></div>
-                    <div class="sc-metrics">Avg ${x.avg_expr.toFixed(2)} · ${x.pct_expr.toFixed(1)}%</div>
-                  </div>`;
-                })
-                .join("")}
-            </div>
-          </div>`
-        : `<p class="empty-hint">该基因在 SRP285040 根尖单细胞数据集中未检测到表达（可能是叶片/花器官特异基因或极低表达基因）。</p>`
-    }
+function buildLeafCrossSectionSVG(scProfile) {
+  const byCt = Object.fromEntries((scProfile || []).map((x) => [x.celltype, x]));
+  const maxE = Math.max(...(scProfile || []).map((x) => x.avg_expr), 0.1);
+  const c = (ct) => heatColor((byCt[ct]?.avg_expr || 0) / maxE, "green");
+  const tip = (ct, zh) => {
+    const o = byCt[ct] || { avg_expr: 0, pct_expr: 0 };
+    return `${zh} (${ct}): Avg=${o.avg_expr.toFixed(3)}, ${o.pct_expr.toFixed(1)}% cells`;
+  };
+  return `
+    <svg viewBox="0 0 260 250" width="245" height="236" xmlns="http://www.w3.org/2000/svg">
+      <!-- Upper Epidermis (Leaf pavement cell) -->
+      <g>
+        <title>${tip("Leaf pavement cell", "叶表皮铺路细胞")}</title>
+        <rect x="14" y="24" width="232" height="24" rx="8" fill="${c("Leaf pavement cell")}" stroke="#1f4d36" stroke-width="1.3"/>
+        <text x="130" y="40" text-anchor="middle" font-size="10" font-weight="700" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="2.5">上表皮铺路细胞 (Pavement)</text>
+      </g>
+      <!-- Palisade & Spongy Mesophyll -->
+      <g>
+        <title>${tip("Mesophyll", "叶肉细胞")}</title>
+        <rect x="14" y="52" width="232" height="126" rx="10" fill="${c("Mesophyll")}" fill-opacity="0.35" stroke="#2d6a4f" stroke-width="1.2" stroke-dasharray="4 3"/>
+        <rect x="24" y="60" width="32" height="46" rx="10" fill="${c("Mesophyll")}" stroke="#1f4d36" stroke-width="1.2"/>
+        <rect x="62" y="60" width="32" height="46" rx="10" fill="${c("Mesophyll")}" stroke="#1f4d36" stroke-width="1.2"/>
+        <rect x="166" y="60" width="32" height="46" rx="10" fill="${c("Mesophyll")}" stroke="#1f4d36" stroke-width="1.2"/>
+        <rect x="204" y="60" width="32" height="46" rx="10" fill="${c("Mesophyll")}" stroke="#1f4d36" stroke-width="1.2"/>
+        <circle cx="44" cy="142" r="17" fill="${c("Mesophyll")}" stroke="#1f4d36" stroke-width="1.2"/>
+        <circle cx="214" cy="142" r="17" fill="${c("Mesophyll")}" stroke="#1f4d36" stroke-width="1.2"/>
+        <text x="44" y="87" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="2.4">叶肉</text>
+      </g>
+      <!-- Central Leaf Vein (Vascular + Companion + Sieve) -->
+      <g>
+        <title>${tip("Vascular tissue", "叶脉维管组织")}</title>
+        <circle cx="130" cy="116" r="44" fill="${c("Vascular tissue")}" stroke="#1f4d36" stroke-width="1.6"/>
+        <text x="130" y="88" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="2.4">叶脉维管</text>
+      </g>
+      <g>
+        <title>${tip("Companion cell", "韧皮部伴胞")}</title>
+        <rect x="96" y="106" width="68" height="22" rx="10" fill="${c("Companion cell")}" stroke="#14532d" stroke-width="1.4"/>
+        <text x="130" y="120" text-anchor="middle" font-size="9.2" font-weight="700" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="2.4">韧皮部伴胞</text>
+      </g>
+      <g>
+        <title>${tip("Sieve element", "韧皮部筛管分子")}</title>
+        <rect x="104" y="132" width="52" height="18" rx="8" fill="${c("Sieve element")}" stroke="#14532d" stroke-width="1.2"/>
+        <text x="130" y="144" text-anchor="middle" font-size="8.8" font-weight="600" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="2.2">筛管分子</text>
+      </g>
+      <!-- Lower Epidermis + Guard Cells (Stoma) -->
+      <g>
+        <title>${tip("Leaf pavement cell", "叶表皮铺路细胞")}</title>
+        <rect x="14" y="184" width="76" height="22" rx="7" fill="${c("Leaf pavement cell")}" stroke="#1f4d36" stroke-width="1.2"/>
+        <rect x="170" y="184" width="76" height="22" rx="7" fill="${c("Leaf pavement cell")}" stroke="#1f4d36" stroke-width="1.2"/>
+      </g>
+      <g>
+        <title>${tip("Leaf guard cell", "气孔保卫细胞")}</title>
+        <ellipse cx="114" cy="195" rx="18" ry="11" fill="${c("Leaf guard cell")}" stroke="#14532d" stroke-width="1.5"/>
+        <ellipse cx="146" cy="195" rx="18" ry="11" fill="${c("Leaf guard cell")}" stroke="#14532d" stroke-width="1.5"/>
+        <ellipse cx="130" cy="195" rx="4" ry="7" fill="#ffffff" stroke="#14532d" stroke-width="1"/>
+        <text x="130" y="224" text-anchor="middle" font-size="10" font-weight="700" fill="#14532d">气孔保卫细胞 (Guard cell)</text>
+      </g>
+    </svg>
   `;
+}
+
+function buildFlowerMeristemSVG(scProfile) {
+  const byCt = Object.fromEntries((scProfile || []).map((x) => [x.celltype, x]));
+  const maxE = Math.max(...(scProfile || []).map((x) => x.avg_expr), 0.1);
+  const c = (ct) => heatColor((byCt[ct]?.avg_expr || 0) / maxE, "rose");
+  const tip = (ct, zh) => {
+    const o = byCt[ct] || { avg_expr: 0, pct_expr: 0 };
+    return `${zh} (${ct}): Avg=${o.avg_expr.toFixed(3)}, ${o.pct_expr.toFixed(1)}% cells`;
+  };
+  return `
+    <svg viewBox="0 0 260 260" width="245" height="245" xmlns="http://www.w3.org/2000/svg">
+      <!-- Sepal / Bract Mesophyll Primordia (left & right) -->
+      <g>
+        <title>${tip("Mesophyll", "花萼/苞片叶肉")}</title>
+        <path d="M56 154 C22 126, 22 68, 62 46 C54 88, 58 124, 74 148 Z" fill="${c("Mesophyll")}" stroke="#831843" stroke-width="1.3"/>
+        <path d="M204 154 C238 126, 238 68, 198 46 C206 88, 202 124, 186 148 Z" fill="${c("Mesophyll")}" stroke="#831843" stroke-width="1.3"/>
+        <text x="34" y="42" font-size="9.5" fill="#831843">花萼叶肉</text>
+      </g>
+      <!-- Epidermis outer dome -->
+      <g>
+        <title>${tip("Shoot system epidermis", "花序表皮细胞")}</title>
+        <path d="M64 158 C64 78, 196 78, 196 158 L182 158 C182 96, 78 96, 78 158 Z" fill="${c("Shoot system epidermis")}" stroke="#831843" stroke-width="1.4"/>
+        <text x="130" y="92" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="2.5">花序表皮 (L1)</text>
+      </g>
+      <!-- Flower Meristem core dome -->
+      <g>
+        <title>${tip("Flower meristem", "花分生组织")}</title>
+        <ellipse cx="130" cy="126" rx="46" ry="26" fill="${c("Flower meristem")}" stroke="#9d174d" stroke-width="1.6"/>
+        <text x="130" y="130" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="2.6">花分生组织</text>
+      </g>
+      <!-- Pedicel / Inflorescence Cortex & Stele -->
+      <g>
+        <title>${tip("Cortex", "花序皮层细胞")}</title>
+        <rect x="68" y="156" width="124" height="54" rx="10" fill="${c("Cortex")}" stroke="#831843" stroke-width="1.3"/>
+        <text x="84" y="186" text-anchor="middle" font-size="9" font-weight="600" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="2.3">皮层</text>
+      </g>
+      <g>
+        <title>${tip("Phloem", "花序韧皮部")}</title>
+        <rect x="102" y="162" width="26" height="20" rx="5" fill="${c("Phloem")}" stroke="#831843" stroke-width="1.2"/>
+        <text x="115" y="175" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="2.2">韧皮</text>
+      </g>
+      <g>
+        <title>${tip("Xylem", "花序木质部")}</title>
+        <rect x="132" y="162" width="26" height="20" rx="5" fill="${c("Xylem")}" stroke="#831843" stroke-width="1.2"/>
+        <text x="145" y="175" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="2.2">木质</text>
+      </g>
+      <g>
+        <title>${tip("Vascular cambium", "维管形成层")}</title>
+        <rect x="102" y="186" width="56" height="19" rx="5" fill="${c("Vascular cambium")}" stroke="#831843" stroke-width="1.2"/>
+        <text x="130" y="199" text-anchor="middle" font-size="8.8" font-weight="700" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="2.2">维管形成层</text>
+      </g>
+      <!-- Cell Cycle S & G2/M badges -->
+      <g>
+        <title>${tip("S phase", "S 期复制细胞")}</title>
+        <rect x="34" y="222" width="90" height="24" rx="12" fill="${c("S phase")}" stroke="#831843" stroke-width="1.2"/>
+        <text x="79" y="238" text-anchor="middle" font-size="9.5" font-weight="600" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="2.4">S 期细胞</text>
+      </g>
+      <g>
+        <title>${tip("G2/M phase", "G2/M 分裂期细胞")}</title>
+        <rect x="136" y="222" width="90" height="24" rx="12" fill="${c("G2/M phase")}" stroke="#831843" stroke-width="1.2"/>
+        <text x="181" y="238" text-anchor="middle" font-size="9.5" font-weight="600" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="2.4">G2/M 分裂期</text>
+      </g>
+    </svg>
+  `;
+}
+
+function renderRootScExpression(g) {
+  const specs = {
+    root: {
+      label: "🌱 根尖单细胞 (SRP285040)",
+      sub: "来源：南京大学 scPlantDB · SRP285040 (拟南芥根尖, 1,206 细胞, 8 类细胞)",
+      caption: "拟南芥根横切同心层解剖热图（红色虚线为内皮层凯氏带）",
+      grad: "linear-gradient(90deg,#e8f4fc,#38bdf8,#0369a1,#0c4a6e)",
+      barColor: "linear-gradient(90deg,#38bdf8,#0284c7)",
+      has: !!g.has_sc_data,
+      profile: g.root_sc_profile || [],
+      topZh: g.top_root_celltype_zh || g.top_root_celltype || "",
+      buildSvg: buildRootCrossSectionSVG,
+    },
+    leaf: {
+      label: "🍃 叶片单细胞 (DRP009643)",
+      sub: "来源：南京大学 scPlantDB · DRP009643 (3–4 周龄成熟莲座叶, 15,400 细胞, 6 类细胞)",
+      caption: "拟南芥叶片横切解剖热图（上/下表皮、叶肉、叶脉维管、伴胞与保卫细胞）",
+      grad: "linear-gradient(90deg,#e2f5ea,#4ade80,#15803d,#064e3b)",
+      barColor: "linear-gradient(90deg,#34d399,#15803d)",
+      has: !!g.has_leaf_sc_data,
+      profile: g.leaf_sc_profile || [],
+      topZh: g.top_leaf_celltype_zh || g.top_leaf_celltype || "",
+      buildSvg: buildLeafCrossSectionSVG,
+    },
+    flower: {
+      label: "🌸 花序单细胞 (SRP320285)",
+      sub: "来源：南京大学 scPlantDB · SRP320285 (花发育 4–5 期花序, 15,662 细胞, 9 类细胞)",
+      caption: "拟南芥花序与花分生组织解剖热图（花分生组织穹顶、表皮 L1、维管与细胞周期）",
+      grad: "linear-gradient(90deg,#fdf2f8,#f472b6,#be185d,#701a75)",
+      barColor: "linear-gradient(90deg,#f472b6,#be185d)",
+      has: !!g.has_flower_sc_data,
+      profile: g.flower_sc_profile || [],
+      topZh: g.top_flower_celltype_zh || g.top_flower_celltype || "",
+      buildSvg: buildFlowerMeristemSVG,
+    },
+  };
+
+  // Pick initial tab smartly based on top expressing organ or data availability
+  let activeTab = state.scOrganTab || "root";
+  if (!state.scOrganTabManual) {
+    const topOrg = (g.top_organ_en || "").toLowerCase();
+    if ((topOrg.includes("flower") || topOrg.includes("petal") || topOrg.includes("stamen") || topOrg.includes("carpel") || topOrg.includes("sepal") || topOrg.includes("pollen")) && specs.flower.has) {
+      activeTab = "flower";
+    } else if ((topOrg.includes("leaf") || topOrg.includes("cotyledon")) && specs.leaf.has) {
+      activeTab = "leaf";
+    } else if (specs.root.has) {
+      activeTab = "root";
+    } else if (specs.flower.has) {
+      activeTab = "flower";
+    } else if (specs.leaf.has) {
+      activeTab = "leaf";
+    }
+  }
+
+  const drawTab = (tabKey) => {
+    state.scOrganTab = tabKey;
+    const sp = specs[tabKey];
+    const maxAvg = Math.max(...sp.profile.map((x) => x.avg_expr), 0.05);
+    $("#rootScCard").innerHTML = `
+      <div class="card-title" style="flex-wrap:wrap;gap:8px;">
+        <div>
+          <span>🔬 统一单细胞表达图谱 (scPlantDB Multi-Organ Single-Cell Atlas)</span>
+          <div class="card-subtitle" style="margin-top:2px;">${esc(sp.sub)}</div>
+        </div>
+        <div class="filter-pills" id="scOrganTabs">
+          ${Object.entries(specs)
+            .map(
+              ([k, v]) =>
+                `<button class="fpill ${k === tabKey ? "active" : ""}" data-sctab="${k}">${esc(v.label)}${
+                  v.topZh ? ` · <strong>${esc(v.topZh)}</strong>` : ""
+                }</button>`
+            )
+            .join("")}
+        </div>
+      </div>
+      ${
+        sp.has
+          ? `<div class="expr-grid">
+              <div class="svg-panel">
+                ${sp.buildSvg(sp.profile)}
+                <div class="legend-bar">
+                  <span>低表达</span>
+                  <div class="legend-gradient" style="background:${sp.grad};"></div>
+                  <span>Avg ${maxAvg.toFixed(2)}</span>
+                </div>
+                <div class="svg-caption">${esc(sp.caption)}</div>
+              </div>
+              <div class="bar-list">
+                ${[...sp.profile]
+                  .sort((a, b) => b.avg_expr - a.avg_expr)
+                  .map((x) => {
+                    const pct = maxAvg > 0 ? Math.max(x.avg_expr > 0 ? 2 : 0, (x.avg_expr / maxAvg) * 100) : 0;
+                    return `
+                    <div class="sc-row">
+                      <div class="bar-label">${esc(x.zh)} <small>${esc(x.celltype)}</small></div>
+                      <div class="bar-track"><div class="bar-fill sc-fill" style="width:${pct.toFixed(1)}%;background:${sp.barColor};"></div></div>
+                      <div class="sc-metrics">Avg ${x.avg_expr.toFixed(2)} · ${x.pct_expr.toFixed(1)}%</div>
+                    </div>`;
+                  })
+                  .join("")}
+              </div>
+            </div>`
+          : `<p class="empty-hint">该基因在当前器官单细胞数据集中未检出表达，可点击右上角切换查看其他器官单细胞分布。</p>`
+      }
+    `;
+    $("#scOrganTabs")
+      ?.querySelectorAll(".fpill")
+      .forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.scOrganTabManual = true;
+          drawTab(btn.dataset.sctab);
+        });
+      });
+  };
+
+  state.scOrganTabManual = false;
+  drawTab(activeTab);
 }
 
 function buildSubcellSVG(tags) {
@@ -909,7 +1115,7 @@ function renderBatchTable(rows) {
           <th>基因名</th>
           <th>蛋白名称 / 注释</th>
           <th>最高表达器官 (TPM)</th>
-          <th>根尖单细胞富集</th>
+          <th>根/叶/花单细胞富集</th>
           <th>亚细胞定位</th>
         </tr>
       </thead>
@@ -928,7 +1134,16 @@ function renderBatchTable(rows) {
               <td><strong>${esc(r.symbol || "--")}</strong></td>
               <td title="${esc(r.protein_name || "")}">${esc(pnameShort)}</td>
               <td>${r.top_organ_zh ? `${esc(r.top_organ_zh)} (${r.max_tpm})` : "--"}</td>
-              <td>${esc(r.top_root_celltype || "--")}</td>
+              <td>${
+                [
+                  r.top_root_celltype_zh || r.top_root_celltype ? `根:${r.top_root_celltype_zh || r.top_root_celltype}` : "",
+                  r.top_leaf_celltype_zh || r.top_leaf_celltype ? `叶:${r.top_leaf_celltype_zh || r.top_leaf_celltype}` : "",
+                  r.top_flower_celltype_zh || r.top_flower_celltype ? `花:${r.top_flower_celltype_zh || r.top_flower_celltype}` : "",
+                ]
+                  .filter(Boolean)
+                  .map(esc)
+                  .join(" · ") || "--"
+              }</td>
               <td>${esc(sub)}</td>
             </tr>`;
           })
@@ -946,7 +1161,7 @@ function renderBatchTable(rows) {
 
 $("#batchExportBtn").addEventListener("click", () => {
   if (!state.batchResults.length) return;
-  const header = ["Input", "TAIR_ID", "Symbol", "Protein_Name_ZH", "Protein_Name_EN", "Top_Organ_ZH", "Max_TPM", "Top_Root_Celltype", "Subcellular_ZH"];
+  const header = ["Input", "TAIR_ID", "Symbol", "Protein_Name_ZH", "Protein_Name_EN", "Top_Organ_ZH", "Max_TPM", "Top_Root_Celltype", "Top_Leaf_Celltype", "Top_Flower_Celltype", "Subcellular_ZH"];
   const lines = [header.join(",")];
   for (const r of state.batchResults) {
     const sub = (r.subcellular_tags || []).map((t) => t.zh).join("; ");
@@ -958,7 +1173,9 @@ $("#batchExportBtn").addEventListener("click", () => {
       r.protein_name || "",
       r.top_organ_zh || "",
       r.max_tpm ?? "",
-      r.top_root_celltype || "",
+      r.top_root_celltype_zh || r.top_root_celltype || "",
+      r.top_leaf_celltype_zh || r.top_leaf_celltype || "",
+      r.top_flower_celltype_zh || r.top_flower_celltype || "",
       sub,
     ].map((v) => `"${String(v).replace(/"/g, '""')}"`);
     lines.push(vals.join(","));

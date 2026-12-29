@@ -1,5 +1,9 @@
 """
-AtGeneAtlas — FastAPI Backend for Arabidopsis thaliana Gene Search, Annotation & Expression Atlas.
+AtGeneAtlas — FastAPI Backend for Arabidopsis thaliana Gene Search, Annotation & Multi-Organ Single-Cell Atlas.
+Integrates UniProtKB, EMBL-EBI Expression Atlas (18 organs), and scPlantDB Unified Single-Cell Atlases:
+  - Root tip (SRP285040)
+  - Rosette leaf (DRP009643)
+  - Flower / Inflorescence stage 4-5 (SRP320285)
 Includes automatic English -> Simplified Chinese translation with SQLite persistent caching.
 """
 
@@ -23,7 +27,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "arabidopsis.db")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
-app = FastAPI(title="AtGeneAtlas — 拟南芥基因速查与表达图谱", version="1.1.0")
+app = FastAPI(title="AtGeneAtlas — 拟南芥基因速查与多器官单细胞图谱", version="1.2.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -65,6 +69,32 @@ ROOT_SC_ORDER = [
     ("G2/M phase", "G2/M 分裂期"),
 ]
 
+LEAF_SC_ORDER = [
+    ("Mesophyll", "叶肉细胞"),
+    ("Leaf pavement cell", "叶表皮铺路细胞"),
+    ("Leaf guard cell", "气孔保卫细胞"),
+    ("Vascular tissue", "叶脉维管组织"),
+    ("Companion cell", "韧皮部伴胞"),
+    ("Sieve element", "韧皮部筛管分子"),
+]
+
+FLOWER_SC_ORDER = [
+    ("Flower meristem", "花分生组织"),
+    ("Shoot system epidermis", "花序表皮细胞"),
+    ("Cortex", "花序皮层细胞"),
+    ("Vascular cambium", "维管形成层"),
+    ("Phloem", "花序韧皮部"),
+    ("Xylem", "花序木质部"),
+    ("Mesophyll", "花萼/苞片叶肉"),
+    ("S phase", "S 期复制细胞"),
+    ("G2/M phase", "G2/M 分裂期细胞"),
+]
+
+ROOT_CT_ZH = dict(ROOT_SC_ORDER)
+LEAF_CT_ZH = dict(LEAF_SC_ORDER)
+FLOWER_CT_ZH = dict(FLOWER_SC_ORDER)
+CELLTYPE_ZH_MAP = {**FLOWER_CT_ZH, **LEAF_CT_ZH, **ROOT_CT_ZH}
+
 TAIR_RE = re.compile(r"^AT[1-5MC]G\d{5}$", re.IGNORECASE)
 TRANSLATE_SEM = asyncio.Semaphore(8)
 
@@ -76,11 +106,15 @@ def get_conn():
 
 
 def ensure_translation_schema():
+    if not os.path.exists(DB_PATH):
+        return
     conn = get_conn()
     try:
         cur = conn.cursor()
         existing_cols = {r["name"] for r in cur.execute("PRAGMA table_info(genes)").fetchall()}
         for col in [
+            "top_leaf_celltype",
+            "top_flower_celltype",
             "protein_name_zh",
             "function_cc_zh",
             "tissue_specificity_zh",
@@ -99,6 +133,26 @@ def ensure_translation_schema():
             )
             """
         )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS leaf_sc_expr (
+                tair_id TEXT NOT NULL,
+                celltype TEXT NOT NULL,
+                avg_expr REAL NOT NULL,
+                pct_expr REAL NOT NULL
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS flower_sc_expr (
+                tair_id TEXT NOT NULL,
+                celltype TEXT NOT NULL,
+                avg_expr REAL NOT NULL,
+                pct_expr REAL NOT NULL
+            )
+            """
+        )
         conn.commit()
     finally:
         conn.close()
@@ -107,8 +161,24 @@ def ensure_translation_schema():
 ensure_translation_schema()
 
 
+def ct_zh(ct: Optional[str], organ: str = "") -> str:
+    if not ct:
+        return ""
+    if organ == "root":
+        return ROOT_CT_ZH.get(ct, CELLTYPE_ZH_MAP.get(ct, ct))
+    if organ == "leaf":
+        return LEAF_CT_ZH.get(ct, CELLTYPE_ZH_MAP.get(ct, ct))
+    if organ == "flower":
+        return FLOWER_CT_ZH.get(ct, CELLTYPE_ZH_MAP.get(ct, ct))
+    return CELLTYPE_ZH_MAP.get(ct, ct)
+
+
 def summarize_row(r: sqlite3.Row) -> dict:
     tags = json.loads(r["subcellular_tags"]) if r["subcellular_tags"] else []
+    keys = r.keys()
+    top_root = r["top_root_celltype"] or ""
+    top_leaf = (r["top_leaf_celltype"] or "") if "top_leaf_celltype" in keys else ""
+    top_flower = (r["top_flower_celltype"] or "") if "top_flower_celltype" in keys else ""
     return {
         "tair_id": r["tair_id"],
         "symbol": r["symbol"] or "",
@@ -121,14 +191,18 @@ def summarize_row(r: sqlite3.Row) -> dict:
         "top_organ_en": r["top_organ_en"] or "",
         "top_organ_zh": r["top_organ_zh"] or "",
         "max_tpm": r["max_tpm"] or 0.0,
-        "top_root_celltype": r["top_root_celltype"] or "",
+        "top_root_celltype": top_root,
+        "top_root_celltype_zh": ct_zh(top_root, "root"),
+        "top_leaf_celltype": top_leaf,
+        "top_leaf_celltype_zh": ct_zh(top_leaf, "leaf"),
+        "top_flower_celltype": top_flower,
+        "top_flower_celltype_zh": ct_zh(top_flower, "flower"),
         "subcellular_tags": tags,
         "function_snippet": (r["function_cc_zh"] or r["function_cc"] or "")[:160],
     }
 
 
 async def translate_and_cache_gene(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
-    """Ensure Chinese translations for all functional annotation fields & GO terms of a gene."""
     tid = row["tair_id"]
     fields = {
         "protein_name": (row["protein_name"] or "", row["protein_name_zh"] or ""),
@@ -143,7 +217,6 @@ async def translate_and_cache_gene(conn: sqlite3.Connection, row: sqlite3.Row) -
     go_cc = json.loads(row["go_cc"]) if row["go_cc"] else []
     all_go = go_bp + go_mf + go_cc
 
-    # Load existing cached GO translations
     cur = conn.cursor()
     go_keys = list({(item["id"] or item["term"]) for item in all_go if item.get("term")})
     go_cache: Dict[str, str] = {}
@@ -163,35 +236,21 @@ async def translate_and_cache_gene(conn: sqlite3.Connection, row: sqlite3.Row) -
     ]
 
     if missing_fields or missing_go_terms:
-        tasks = []
-        field_keys = list(missing_fields.keys())
-        for k in field_keys:
-            tasks.append(translate_text(None, missing_fields[k], TRANSLATE_SEM))
-
-        go_task = (
-            translate_batch_lines(None, missing_go_terms, TRANSLATE_SEM)
-            if missing_go_terms
-            else None
-        )
-
+        tasks = [translate_text(None, missing_fields[k], TRANSLATE_SEM) for k in missing_fields]
+        go_task = translate_batch_lines(None, missing_go_terms, TRANSLATE_SEM) if missing_go_terms else None
         field_results = await asyncio.gather(*tasks) if tasks else []
         go_results = await go_task if go_task is not None else {}
 
-        # Save gene field translations
         updates = {}
-        for k, zh_val in zip(field_keys, field_results):
+        for k, zh_val in zip(list(missing_fields.keys()), field_results):
             if zh_val:
                 fields[k] = (fields[k][0], zh_val)
                 updates[f"{k}_zh"] = zh_val
 
         if updates:
             set_clause = ", ".join(f"{col} = ?" for col in updates)
-            cur.execute(
-                f"UPDATE genes SET {set_clause} WHERE tair_id = ?",
-                list(updates.values()) + [tid],
-            )
+            cur.execute(f"UPDATE genes SET {set_clause} WHERE tair_id = ?", list(updates.values()) + [tid])
 
-        # Save GO translations
         if go_results:
             new_go_rows = []
             for item in all_go:
@@ -202,26 +261,20 @@ async def translate_and_cache_gene(conn: sqlite3.Connection, row: sqlite3.Row) -
                     go_cache[key] = zh_val
                     new_go_rows.append((key, term_en, zh_val))
             if new_go_rows:
-                cur.executemany(
-                    "INSERT OR REPLACE INTO go_translations (go_key, term_en, term_zh) VALUES (?, ?, ?)",
-                    new_go_rows,
-                )
+                cur.executemany("INSERT OR REPLACE INTO go_translations (go_key, term_en, term_zh) VALUES (?, ?, ?)", new_go_rows)
 
         if updates or go_results:
             conn.commit()
 
     def attach_zh(go_list: list) -> list:
-        out = []
-        for item in go_list:
-            key = item.get("id") or item.get("term", "")
-            out.append(
-                {
-                    "id": item.get("id", ""),
-                    "term": item.get("term", ""),
-                    "term_zh": go_cache.get(key, item.get("term", "")),
-                }
-            )
-        return out
+        return [
+            {
+                "id": item.get("id", ""),
+                "term": item.get("term", ""),
+                "term_zh": go_cache.get(item.get("id") or item.get("term", ""), item.get("term", "")),
+            }
+            for item in go_list
+        ]
 
     return {
         "protein_name_zh": fields["protein_name"][1],
@@ -248,12 +301,26 @@ async def get_stats():
         total_genes = cur.execute("SELECT COUNT(*) FROM genes").fetchone()[0]
         reviewed_genes = cur.execute("SELECT COUNT(*) FROM genes WHERE reviewed = 1").fetchone()[0]
         organ_genes = cur.execute("SELECT COUNT(DISTINCT tair_id) FROM organ_expr").fetchone()[0]
-        sc_genes = cur.execute("SELECT COUNT(DISTINCT tair_id) FROM root_sc_expr").fetchone()[0]
+        root_sc_genes = cur.execute("SELECT COUNT(DISTINCT tair_id) FROM root_sc_expr").fetchone()[0]
+        leaf_sc_genes = cur.execute("SELECT COUNT(DISTINCT tair_id) FROM leaf_sc_expr").fetchone()[0]
+        flower_sc_genes = cur.execute("SELECT COUNT(DISTINCT tair_id) FROM flower_sc_expr").fetchone()[0]
+        union_sc_genes = cur.execute(
+            """
+            SELECT COUNT(*) FROM (
+                SELECT tair_id FROM root_sc_expr
+                UNION SELECT tair_id FROM leaf_sc_expr
+                UNION SELECT tair_id FROM flower_sc_expr
+            )
+            """
+        ).fetchone()[0]
         return {
             "total_genes": total_genes,
             "reviewed_genes": reviewed_genes,
             "organ_genes": organ_genes,
-            "sc_genes": sc_genes,
+            "sc_genes": union_sc_genes,
+            "root_sc_genes": root_sc_genes,
+            "leaf_sc_genes": leaf_sc_genes,
+            "flower_sc_genes": flower_sc_genes,
         }
     finally:
         conn.close()
@@ -267,8 +334,7 @@ async def search_genes(q: str = Query(..., min_length=1), limit: int = Query(20,
 
     q_upper = q_clean.upper()
     conn = get_conn()
-    results = []
-    seen = set()
+    results, seen = [], set()
 
     def add_rows(rows):
         for r in rows:
@@ -282,30 +348,18 @@ async def search_genes(q: str = Query(..., min_length=1), limit: int = Query(20,
 
     try:
         cur = conn.cursor()
-
-        # 1. Exact TAIR ID or Exact Primary Symbol
         rows = cur.execute(
-            """
-            SELECT * FROM genes
-            WHERE tair_id = ? OR symbol_upper = ?
-            ORDER BY reviewed DESC, max_tpm DESC
-            LIMIT ?
-            """,
+            "SELECT * FROM genes WHERE tair_id = ? OR symbol_upper = ? ORDER BY reviewed DESC, max_tpm DESC LIMIT ?",
             (q_upper, q_upper, limit),
         ).fetchall()
         if add_rows(rows):
             return {"query": q_clean, "results": results}
 
-        # 2. Prefix match on TAIR ID or Primary Symbol
         rows = cur.execute(
             """
             SELECT * FROM genes
             WHERE tair_id LIKE ? OR symbol_upper LIKE ?
-            ORDER BY
-                CASE WHEN tair_id LIKE ? THEN 0 ELSE 1 END,
-                reviewed DESC,
-                LENGTH(symbol) ASC,
-                max_tpm DESC
+            ORDER BY CASE WHEN tair_id LIKE ? THEN 0 ELSE 1 END, reviewed DESC, LENGTH(symbol) ASC, max_tpm DESC
             LIMIT ?
             """,
             (q_upper + "%", q_upper + "%", q_upper + "%", limit),
@@ -313,21 +367,17 @@ async def search_genes(q: str = Query(..., min_length=1), limit: int = Query(20,
         if add_rows(rows):
             return {"query": q_clean, "results": results}
 
-        # 3. Exact or prefix match inside aliases
         rows = cur.execute(
             """
             SELECT * FROM genes
-            WHERE (' ' || UPPER(aliases) || ' ') LIKE ?
-               OR (' ' || UPPER(aliases) || ' ') LIKE ?
-            ORDER BY reviewed DESC, max_tpm DESC
-            LIMIT ?
+            WHERE (' ' || UPPER(aliases) || ' ') LIKE ? OR (' ' || UPPER(aliases) || ' ') LIKE ?
+            ORDER BY reviewed DESC, max_tpm DESC LIMIT ?
             """,
             (f"% {q_upper} %", f"% {q_upper}%", limit),
         ).fetchall()
         if add_rows(rows):
             return {"query": q_clean, "results": results}
 
-        # 4. Full-text search via SQLite FTS5
         tokens = [re.sub(r'["\'*():^]', "", tok) for tok in q_clean.split() if tok.strip()]
         tokens = [t for t in tokens if t]
         if tokens:
@@ -378,6 +428,27 @@ async def fetch_ensembl_info(tair_id: str) -> Optional[dict]:
     return await asyncio.to_thread(_fetch_ensembl_sync, tair_id)
 
 
+def _fetch_sc_profile(cur: sqlite3.Cursor, table_name: str, order_spec: list, tid: str):
+    sc_map = {
+        r["celltype"]: (r["avg_expr"], r["pct_expr"])
+        for r in cur.execute(
+            f"SELECT celltype, avg_expr, pct_expr FROM {table_name} WHERE tair_id = ?",
+            (tid,),
+        ).fetchall()
+    }
+    profile = [
+        {
+            "celltype": ct,
+            "zh": zh,
+            "avg_expr": round(float(sc_map.get(ct, (0.0, 0.0))[0]), 3),
+            "pct_expr": round(float(sc_map.get(ct, (0.0, 0.0))[1]), 2),
+        }
+        for ct, zh in order_spec
+    ]
+    has_data = any(x["pct_expr"] > 0 or x["avg_expr"] > 0 for x in profile)
+    return profile, has_data
+
+
 @app.get("/api/gene/{tair_id}")
 async def get_gene_detail(tair_id: str):
     tid = tair_id.strip().upper()
@@ -386,54 +457,26 @@ async def get_gene_detail(tair_id: str):
         cur = conn.cursor()
         row = cur.execute("SELECT * FROM genes WHERE tair_id = ?", (tid,)).fetchone()
         if not row:
-            row = cur.execute(
-                "SELECT * FROM genes WHERE symbol_upper = ? ORDER BY reviewed DESC LIMIT 1",
-                (tid,),
-            ).fetchone()
+            row = cur.execute("SELECT * FROM genes WHERE symbol_upper = ? ORDER BY reviewed DESC LIMIT 1", (tid,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail=f"Gene not found: {tair_id}")
 
         tid = row["tair_id"]
 
-        # Fetch organ expression
         organ_map = {
             r["organ_key"]: r["tpm"]
-            for r in cur.execute(
-                "SELECT organ_key, tpm FROM organ_expr WHERE tair_id = ?", (tid,)
-            ).fetchall()
+            for r in cur.execute("SELECT organ_key, tpm FROM organ_expr WHERE tair_id = ?", (tid,)).fetchall()
         }
         organ_profile = [
-            {
-                "key": key,
-                "en": en,
-                "zh": zh,
-                "group": grp,
-                "tpm": round(float(organ_map.get(key, 0.0)), 2),
-            }
+            {"key": key, "en": en, "zh": zh, "group": grp, "tpm": round(float(organ_map.get(key, 0.0)), 2)}
             for key, en, zh, grp in ORGAN_ORDER
         ]
         has_organ_data = any(x["tpm"] > 0 for x in organ_profile)
 
-        # Fetch root single-cell expression
-        sc_map = {
-            r["celltype"]: (r["avg_expr"], r["pct_expr"])
-            for r in cur.execute(
-                "SELECT celltype, avg_expr, pct_expr FROM root_sc_expr WHERE tair_id = ?",
-                (tid,),
-            ).fetchall()
-        }
-        root_sc_profile = [
-            {
-                "celltype": ct,
-                "zh": zh,
-                "avg_expr": round(float(sc_map.get(ct, (0.0, 0.0))[0]), 3),
-                "pct_expr": round(float(sc_map.get(ct, (0.0, 0.0))[1]), 2),
-            }
-            for ct, zh in ROOT_SC_ORDER
-        ]
-        has_sc_data = any(x["pct_expr"] > 0 for x in root_sc_profile)
+        root_sc_profile, has_root_sc = _fetch_sc_profile(cur, "root_sc_expr", ROOT_SC_ORDER, tid)
+        leaf_sc_profile, has_leaf_sc = _fetch_sc_profile(cur, "leaf_sc_expr", LEAF_SC_ORDER, tid)
+        flower_sc_profile, has_flower_sc = _fetch_sc_profile(cur, "flower_sc_expr", FLOWER_SC_ORDER, tid)
 
-        # Run Ensembl lookup (if uncached) & Chinese translation (if uncached) in parallel
         ensembl_data = None
         if row["ensembl_json"]:
             try:
@@ -448,15 +491,16 @@ async def get_gene_detail(tair_id: str):
                 translate_and_cache_gene(conn, row),
             )
             if ensembl_data is not None:
-                cur.execute(
-                    "UPDATE genes SET ensembl_json = ? WHERE tair_id = ?",
-                    (json.dumps(ensembl_data, ensure_ascii=False), tid),
-                )
+                cur.execute("UPDATE genes SET ensembl_json = ? WHERE tair_id = ?", (json.dumps(ensembl_data, ensure_ascii=False), tid))
                 conn.commit()
         else:
             zh_bundle = await translate_and_cache_gene(conn, row)
 
         aliases_list = [a for a in (row["aliases"] or "").split() if a]
+        row_keys = row.keys()
+        top_root = row["top_root_celltype"] or ""
+        top_leaf = (row["top_leaf_celltype"] or "") if "top_leaf_celltype" in row_keys else ""
+        top_flower = (row["top_flower_celltype"] or "") if "top_flower_celltype" in row_keys else ""
 
         return {
             "tair_id": tid,
@@ -483,16 +527,26 @@ async def get_gene_detail(tair_id: str):
             "top_organ_en": row["top_organ_en"] or "",
             "top_organ_zh": row["top_organ_zh"] or "",
             "max_tpm": row["max_tpm"] or 0.0,
-            "top_root_celltype": row["top_root_celltype"] or "",
+            "top_root_celltype": top_root,
+            "top_root_celltype_zh": ct_zh(top_root, "root"),
+            "top_leaf_celltype": top_leaf,
+            "top_leaf_celltype_zh": ct_zh(top_leaf, "leaf"),
+            "top_flower_celltype": top_flower,
+            "top_flower_celltype_zh": ct_zh(top_flower, "flower"),
             "ensembl": ensembl_data,
             "organ_profile": organ_profile,
             "has_organ_data": has_organ_data,
             "root_sc_profile": root_sc_profile,
-            "has_sc_data": has_sc_data,
+            "has_sc_data": has_root_sc,
+            "has_root_sc_data": has_root_sc,
+            "leaf_sc_profile": leaf_sc_profile,
+            "has_leaf_sc_data": has_leaf_sc,
+            "flower_sc_profile": flower_sc_profile,
+            "has_flower_sc_data": has_flower_sc,
             "links": {
                 "tair": f"https://www.arabidopsis.org/locus?name={tid}",
                 "eplant": f"https://bar.utoronto.ca/eplant/?ActiveSpecies=Arabidopsis%20thaliana&Genes={tid}",
-                "scplantdb": f"https://biobigdata.nju.edu.cn/scplantdb/",
+                "scplantdb": "https://biobigdata.nju.edu.cn/scplantdb/",
                 "ensembl": f"https://plants.ensembl.org/Arabidopsis_thaliana/Gene/Summary?g={tid}",
                 "uniprot": f"https://www.uniprot.org/uniprotkb/{row['uniprot_id']}" if row["uniprot_id"] else "",
                 "ncbi": f"https://www.ncbi.nlm.nih.gov/gene/?term={tid}[Gene+Name]+AND+Arabidopsis+thaliana[Organism]",
@@ -510,22 +564,15 @@ class BatchRequest(BaseModel):
 async def batch_lookup(req: BatchRequest):
     raw_items = [q.strip() for q in req.queries if q.strip()][:200]
     conn = get_conn()
-    out = []
-    missing_names = []
+    out, missing_names = [], []
     matched_tids_by_name: Dict[str, List[str]] = {}
     try:
         cur = conn.cursor()
         for q in raw_items:
             qu = q.upper()
-            row = cur.execute(
-                "SELECT * FROM genes WHERE tair_id = ? OR symbol_upper = ? ORDER BY reviewed DESC LIMIT 1",
-                (qu, qu),
-            ).fetchone()
+            row = cur.execute("SELECT * FROM genes WHERE tair_id = ? OR symbol_upper = ? ORDER BY reviewed DESC LIMIT 1", (qu, qu)).fetchone()
             if not row:
-                row = cur.execute(
-                    "SELECT * FROM genes WHERE (' ' || UPPER(aliases) || ' ') LIKE ? ORDER BY reviewed DESC LIMIT 1",
-                    (f"% {qu} %",),
-                ).fetchone()
+                row = cur.execute("SELECT * FROM genes WHERE (' ' || UPPER(aliases) || ' ') LIKE ? ORDER BY reviewed DESC LIMIT 1", (f"% {qu} %",)).fetchone()
             if row:
                 item = summarize_row(row)
                 item["input"] = q
@@ -538,7 +585,6 @@ async def batch_lookup(req: BatchRequest):
             else:
                 out.append({"input": q, "found": False, "tair_id": "", "symbol": ""})
 
-        # Batch-translate uncached protein names so batch results are in Chinese
         if missing_names:
             zh_map = await translate_batch_lines(None, missing_names, TRANSLATE_SEM)
             if zh_map:
@@ -547,17 +593,9 @@ async def batch_lookup(req: BatchRequest):
                         zh = zh_map.get(item["protein_name"], "")
                         if zh:
                             item["protein_name_zh"] = zh
-                update_rows = [
-                    (zh, tid)
-                    for pname, zh in zh_map.items()
-                    for tid in matched_tids_by_name.get(pname, [])
-                    if zh
-                ]
+                update_rows = [(zh, tid) for pname, zh in zh_map.items() for tid in matched_tids_by_name.get(pname, []) if zh]
                 if update_rows:
-                    cur.executemany(
-                        "UPDATE genes SET protein_name_zh = ? WHERE tair_id = ?",
-                        update_rows,
-                    )
+                    cur.executemany("UPDATE genes SET protein_name_zh = ? WHERE tair_id = ?", update_rows)
                     conn.commit()
 
         return {"count": len(out), "results": out}
